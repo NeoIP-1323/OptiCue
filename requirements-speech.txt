@@ -1,0 +1,15 @@
+# Desktop speech server (Cohere Transcribe 2.0, port 8101), CPython 3.13.
+# Use a fresh, separate environment. See README for the CUDA wheel command.
+# Qwen uses a different Transformers version. Never mix the two environments.
+fastapi==0.169.0
+uvicorn==0.58.0
+python-multipart==0.0.37
+
+# Install the matching PyTorch pair first for the target device.
+# These versions also accept the installed +cu128 builds.
+torch==2.11.0
+torchaudio==2.11.0
+transformers[audio,chat-template]==5.27.1
+soundfile==0.14.0
+soxr==1.2.0
+jinja2==3.1.6

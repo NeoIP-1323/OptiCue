@@ -1,0 +1,35 @@
+services:
+  subtitle-api:
+    build: .
+    # Old subtitle-data volumes were written by UID 0. Only the entrypoint
+    # starts privileged enough to adapt those files before switching to UID 10001.
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 30s
+    ports:
+      # Port 8000 on Windows belongs to the desktop app's local-path API.
+      - "127.0.0.1:${SUBTITLE_HTTP_PORT:-8001}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      SUBTITLE_NAMED_VOLUME: "subtitle-data"
+      DOCKER_SPEECH_URL: "${DOCKER_SPEECH_URL:-}"
+      DOCKER_OLLAMA_URL: "${DOCKER_OLLAMA_URL:-}"
+      DOCKER_OPENAI_BASE_URL: "${DOCKER_OPENAI_BASE_URL:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - subtitle-data:/data
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "4"
+volumes:
+  subtitle-data:

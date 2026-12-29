@@ -1,0 +1,3 @@
+# Python tests and Docker smoke checks. The desktop has npm and Cargo lockfiles.
+-r requirements.txt
+pytest==9.2.0

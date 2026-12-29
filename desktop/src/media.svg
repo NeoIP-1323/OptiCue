@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 142" aria-hidden="true">
+    <defs>
+     <linearGradient id="subsky" x2="0" y2="1"><stop stop-color="#7966bf"/><stop offset=".34" stop-color="#dc8295"/><stop offset=".64" stop-color="#ffb573"/><stop offset=".99" stop-color="#f9c184"/></linearGradient>
+     <clipPath id="subcrop"><rect x="49" y="24" width="142" height="94" rx="8"/></clipPath>
+    </defs>
+    <g id="cards" fill="#383e60" stroke="#757fa6" stroke-width="1.2">
+     <rect x="31" y="23" width="142" height="94" rx="9" transform="rotate(-12 102 70)"/>
+     <rect x="67" y="23" width="142" height="94" rx="9" transform="rotate(12 138 70)"/>
+     <path stroke="#ffba89" d="M6 47h10m-5-5v10m210 37h12m-6-6v12M204 11h8m-4-4v8"/>
+     <circle cx="35" cy="125" r="2" fill="#b4b6e5" stroke="none"/>
+    </g>
+    <g clip-path="url(#subcrop)">
+     <rect x="48" y="23" width="145" height="96" fill="url(#subsky)"/>
+     <circle cx="151" cy="71" r="15" fill="#ffe1a2"/>
+     <path d="M50 46l33-3 4 2 26-1-25 4zm66 15 16-3h25l-20 3zm42-22 38-4-10 4z" fill="#ffd5b0" opacity=".7"/>
+     <path d="M46 70 68 53l18 17 13-5 25 14 16-3 17 6 39-19v55H46" fill="#a16080"/>
+     <path d="M44 61 91 84l15-3 26 9 29-7 14-9 23-6v59H42" fill="#56517f"/>
+     <path d="M40 80l67 14 21 2 70-18v50H42" fill="#252945"/>
+     <path d="M43 111 201 89m-160 30L200 92" stroke="#b79292" stroke-width="1.3"/>
+     <path d="M67 10v121m98-79v59M52 49h33m70 13h22" stroke="#252945" stroke-width="2.7"/>
+     <path d="M42 41q59 29 151 16M42 48q66 26 156 17" fill="none" stroke="#252945" stroke-width=".95"/>
+     <g transform="translate(45 78) rotate(-6)"><rect width="82" height="24" rx="4" fill="#1c2139"/><path d="M0 7h76M0 11h76" stroke="#ffcb87" stroke-width="4"/><path d="M0 16h80" stroke="#ef7a54" stroke-width="2"/><path d="M10 4v10m13-10v10m12-10v10m12-10v10m11-10v10m11-10v10" stroke="#22273e" stroke-width="3"/><circle cx="76" cy="18" r="1.4" fill="#ffc583"/></g>
+    </g>
+    <rect x="49" y="24" width="142" height="94" rx="8" fill="none" stroke="#fce1cc" stroke-opacity=".6" stroke-width="1.4"/>
+    <g id="playglyph"><circle cx="120" cy="71" r="19" fill="#181c37" opacity=".84"/><path d="M115 63v16l13-8z" fill="#fff"/></g>
+   </svg>

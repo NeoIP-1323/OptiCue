@@ -1,0 +1,10 @@
+# Only the HTTP API and the files it actually serves belong in this image.
+# The Windows desktop, model environments, secrets, jobs and archives stay local.
+**
+!requirements.txt
+!docker/entrypoint.py
+!docker/constraints.txt
+!app/*.py
+!app/static/*.css
+!app/static/*.html
+!app/static/*.js

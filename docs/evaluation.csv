@@ -1,0 +1,14 @@
+input,media_seconds,preprocessing,target,review,wall_seconds,source_cues,target_cues,overlaps,unassigned_tokens,source_tokens,reference_words,word_edits,flagged_for_review
+English A,34.995,True,none,off,26.3,13,0,0,0,72,72,0,False
+English A,34.995,True,zh-Hant,focused,15.7,13,13,0,0,72,72,0,True
+English A alternating voices,36.21,True,none,off,6.8,13,0,0,0,72,72,0,False
+English A with noise,34.995,False,none,off,6.8,13,0,0,0,72,72,0,False
+English A with noise,34.995,True,none,off,6.8,13,0,0,0,72,72,0,False
+English B station,17.007,False,none,off,20.4,8,0,0,0,44,44,0,False
+English B station,17.007,True,none,off,7.3,8,0,0,0,44,44,0,False
+English C dialogue,20.255,True,none,off,9.5,7,0,0,0,47,47,0,False
+English D names,17.217,True,zh-Hant,focused,13.4,8,8,0,0,39,39,0,False
+English E instructions,17.019,True,zh-Hant,focused,9.8,8,8,0,0,41,41,0,False
+Japanese excerpt,45.0,False,none,off,7.3,21,0,0,0,138,,,False
+Japanese excerpt,45.0,True,zh-Hant,focused,24.7,17,17,0,0,139,,,True
+Loop stress,2700.0,True,none,off,113.5,969,0,0,0,5369,,,False

@@ -1,0 +1,16 @@
+# Subtitle API, worker and web UI. Reference environment is CPython 3.13.
+# Install FFmpeg and FFprobe separately. Models run in their own services.
+fastapi==0.169.0
+starlette==1.11.2
+pydantic==2.14.4
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+httpx==0.29.0
+
+# Japanese readings, Chinese script conversion and local voice detection.
+pykakasi==2.3.0
+opencc-python-reimplemented==0.1.7
+silero-vad-lite==0.4.0; implementation_name == "cpython" and python_version >= "3.10" and python_version < "3.15" and (platform_machine == "AMD64" or platform_machine == "x86_64") and (sys_platform == "win32" or sys_platform == "linux")
+
+# Drag and drop in the Windows Python fallback.
+tkinterdnd2==0.7.0; sys_platform == "win32"

@@ -1,0 +1,33 @@
+.generator .recovery-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px var(--side);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 6%, var(--base));
+  border-bottom: 1px solid var(--line);
+  font-size: calc(13px + var(--ui-adjust, 0px));
+}
+.recovery-bar > svg { flex: none; width: 19px; color: var(--active); }
+.recovery-bar > div {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+.recovery-bar span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recovery-bar small {
+  grid-column: 1 / -1;
+  color: var(--negative);
+  font-size: var(--ui-detail, 12px);
+  max-height: 4.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.recovery-bar .app-button { flex: none; color: var(--active); font-size: inherit; }
+@media (max-width: 800px) {
+  .generator .recovery-bar { gap: 6px; padding-inline: 12px; }
+  .recovery-bar > div { grid-template-columns: minmax(0, 1fr); }
+}
