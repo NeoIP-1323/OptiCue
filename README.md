@@ -1,6 +1,12 @@
 # OptiCue
 
-Drop a video or audio file into the Windows app. Use an embedded text subtitle track or transcribe the audio, choose a translation language and optionally enter a title for research. You can review, edit and export the timed subtitles.
+Generate subtitles from speech or reuse a video’s built-in text track. Translate the dialogue, then edit each line while watching the video.
+
+![OptiCue in light mode with a video drop zone, language selectors, AI review options and a seven-stage progress bar](docs/screenshots/generate-subtitles.jpg)
+
+[Windows setup](#windows-desktop) · [Docker setup](#run-the-web-app-with-docker) · [Preview & Edit screenshot](docs/screenshots/preview-and-edit.jpg) · [System architecture](docs/architecture/OptiCue-Overview.png)
+
+## Ways to run OptiCue
 
 | Workflow | How to open it | Storage |
 | --- | --- | --- |
