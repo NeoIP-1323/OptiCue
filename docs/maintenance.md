@@ -1,5 +1,9 @@
 # Operations and recovery
 
+## Installed Windows app
+
+Use **OptiCue-Setup.exe** for installation, repair or removal. The default location is `%LOCALAPPDATA%\Programs\OptiCue`. The paths below are relative to that folder on an installed PC and to the repository root on a development PC. Setup writes a separate diagnostic log to `%LOCALAPPDATA%\OptiCue\Setup\setup.log`. Close OptiCue before rerunning setup. See [Windows maintenance](../installer/README.md#recovery-and-removal).
+
 ## Which log to open
 
 The Windows launchers resolve `logs/` from the project directory. Launching from a shortcut or a different working directory should not create logs there.

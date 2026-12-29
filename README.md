@@ -4,13 +4,32 @@ Generate subtitles from speech or reuse a video’s built-in text track. Transla
 
 ![OptiCue in light mode with a video drop zone, language selectors, AI review options and a seven-stage progress bar](docs/screenshots/generate-subtitles.jpg)
 
-[Windows setup](#windows-desktop) · [Docker setup](#run-the-web-app-with-docker) · [Preview & Edit screenshot](docs/screenshots/preview-and-edit.jpg) · [System architecture](docs/architecture/OptiCue-Overview.png)
+[Download for Windows](#install-on-windows) · [Docker setup](#run-the-web-app-with-docker) · [Preview & Edit screenshot](docs/screenshots/preview-and-edit.jpg) · [System architecture](docs/architecture/OptiCue-Overview.png)
+
+## Install on Windows
+
+1. Download **[OptiCue-Setup.exe](https://github.com/NeoIP-1323/OptiCue/releases/latest/download/OptiCue-Setup.exe)** from the private [Releases page](https://github.com/NeoIP-1323/OptiCue/releases). If you received `OptiCue-Windows.zip`, extract it and open the same file.
+2. Double-click **OptiCue-Setup.exe** and choose **Install**. Leave **Install local AI** on for transcription and translation. Stay online while setup downloads the components.
+3. Choose **Open OptiCue**. Next time, use the desktop or Start menu shortcut.
+
+Use 64-bit Windows 10 or 11 on an x64 PC with .NET Framework 4.8. The installer includes the compiled desktop client and service code. It sets up Python 3.13, FFmpeg and FFprobe and checks the Microsoft runtimes. You can run the desktop app without Git, Node.js, Rust or Docker.
+
+| Setup choice | What you can do | Recommended free space |
+| --- | --- | --- |
+| Local AI on (default) | Transcribe speech with Cohere Transcribe, translate and review with Ollama and Gemma 4, or use built-in subtitles | 30 GB |
+| Local AI off | Read embedded text, convert Chinese scripts, preview, edit and export | 2 GB |
+
+The EXE is an online installer. Model weights and Python packages download separately. Shared models already on the PC can be reused. Setup selects NVIDIA CUDA on compatible systems and a CPU build elsewhere. CPU transcription may be slow. [Installation details and troubleshooting](installer/README.md)
+
+**Try the sample.** Drop `OptiCue-demo.mp4` from the Windows ZIP into the app. A second copy is in `%LOCALAPPDATA%\Programs\OptiCue\output\demo`. Choose the Simplified Chinese track, translate to Traditional Chinese, turn background research and AI double-check off and select **Generate subtitles**. This example needs no AI models.
+
+**Repair or remove.** Close OptiCue and run the same installer again. Choose **Repair** to restore components or add AI. Choose **Uninstall** and confirm to remove OptiCue. Existing jobs, settings, exports and shared model caches stay on the PC. You can also open setup through Windows **Installed apps**.
 
 ## Ways to run OptiCue
 
 | Workflow | How to open it | Storage |
 | --- | --- | --- |
-| Windows desktop | Launch `OptiCue.exe` or use the **OptiCue** desktop shortcut | Project `data/`, plus editor drafts in the local WebView profile |
+| Windows desktop | Choose **OptiCue** in the Start menu or on the desktop | Project `data/`, plus editor drafts in the local WebView profile |
 | Docker web app | Run Compose and open [127.0.0.1:8001](http://127.0.0.1:8001/) | Compose volume `subtitle-data` mounted at `/data` |
 | Standalone Python web app | Start Uvicorn and open [127.0.0.1:8000](http://127.0.0.1:8000/) | `DATA_DIR`, normally `./data` |
 
@@ -18,10 +37,10 @@ The desktop sends a local path to its own API on port 8000. The web app accepts 
 
 ## Start here
 
-- **For a first look**, open the [nine system maps](docs/architecture/OptiCue-Maps.html) locally, or read the [PDF](docs/architecture/OptiCue-Maps.pdf). The interactive planner shows how the selected options affect the work.
+- **For the architecture**, open the [editable PowerPoint](docs/architecture/OptiCue-Maps.pptx), [PDF](docs/architecture/OptiCue-Maps.pdf) or [interactive maps](docs/architecture/OptiCue-Maps.html). Download the HTML file to use its planner.
 - **For a classroom demonstration**, follow the [walkthrough](docs/demo.md). Its first example uses embedded text, works without a model or GPU and needs no private media.
 - **For assessment**, open the [two-page presentation brief](docs/OptiCue-demo.pdf), [testing report](docs/evaluation.md) and [measurements](docs/evaluation.csv).
-- **For a Git checkout**, use the [Windows setup](#windows-desktop) or [Docker setup](#run-the-web-app-with-docker). Git excludes executables, local configuration, media and job databases.
+- **For a Git checkout**, use the [Download for Windows](#install-on-windows) or [Docker setup](#run-the-web-app-with-docker). Git excludes executables, local configuration, media and job databases.
 
 ## Python requirements
 
@@ -39,7 +58,9 @@ Install Cohere and Qwen in separate virtual environments. They require different
 
 ## Windows desktop
 
-The native desktop uses Tauri, React and TypeScript. Keep the executable beside the project files. The optional Windows shortcut can point to the root executable. `OptiCue.bat` also checks for the desktop build. The older Python window is a fallback.
+This section is for developers building from source. To use the app, follow [Install on Windows](#install-on-windows). To build the release installer, see the [packaging guide](installer/README.md#build-from-source).
+
+The native desktop uses Tauri, React and TypeScript. Keep the executable beside the project files. The optional Windows shortcut can point to the root executable. `OptiCue.bat` is an optional shortcut for developers with an existing build or Python environment. It is excluded from the installer.
 
 ### Fresh checkout
 
@@ -66,7 +87,7 @@ The desktop reuses responding services. To start missing ones, it checks these l
 | Tool | Default search | Optional override |
 |---|---|---|
 | Cohere Python | `.venv-cohere\Scripts`, then the existing `%USERPROFILE%\cohere-transcribe-test\.venv\Scripts` installation | `OPTICUE_COHERE_PYTHON` points to the interpreter |
-| Ollama | `%LOCALAPPDATA%\Programs\Ollama`, then PATH | `OPTICUE_OLLAMA_EXE` points to the executable |
+| Ollama | `ollama\ollama.exe` inside an installed copy, then `%LOCALAPPDATA%\Programs\Ollama`, then PATH | `OPTICUE_OLLAMA_EXE` points to the executable |
 | FFmpeg and FFprobe | `ffmpeg\bin` inside the project, PATH, then `C:\ffmpeg\bin` | `OPTICUE_FFMPEG_BIN` points to a folder containing both executables |
 
 A translation request checks the configured model inventory before queueing. A chat-only provider without a model catalogue can still fail at inference. If a running job loses its connection, **Retry services** checks the backends while the app continues polling the same job. **Retry from saved work** applies to a failed job instead.
@@ -156,7 +177,7 @@ For an API-only setup, configure the model provider and the installed model name
 
 ### Cohere on a fresh machine
 
-For a **new** environment on a Windows machine matching the tested NVIDIA CUDA 12.8 setup, install the PyTorch pair first. Other hardware needs the corresponding PyTorch build. Start from the repository root. The speech server loads model weights on the first transcription request.
+For a **new** environment on a Windows machine matching the tested NVIDIA CUDA 12.8 setup, install the PyTorch pair first. On a CPU-only PC, replace `cu128` in the command below with `cpu`. The speech service selects the device automatically. Use `COHERE_SPEECH_DEVICE` to explicitly select a compatible device. Start from the repository root. The speech server loads model weights on the first transcription request.
 
 ```powershell
 py -3.13 -m venv .venv-cohere

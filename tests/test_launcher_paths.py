@@ -44,6 +44,8 @@ def test_ollama_discovers_path_and_current_user_before_override(project, monkeyp
     assert launcher.find_ollama() == portable
     installed = executable(project.parent / "local/Programs/Ollama/ollama.exe")
     assert launcher.find_ollama() == installed
+    bundled = executable(project / "ollama/ollama.exe")
+    assert launcher.find_ollama() == bundled
     custom = executable(project / "custom tools/ollama.exe")
     monkeypatch.setenv("OPTICUE_OLLAMA_EXE", "custom tools/ollama.exe")
     assert launcher.find_ollama() == custom

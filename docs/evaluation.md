@@ -6,6 +6,14 @@ All 13 measured model jobs completed. Every exported cue had positive duration. 
 
 [Measurements for all 13 jobs](evaluation.csv) · [Run the demo](demo.md) · [Pipeline and review logic](subtitle-quality.md)
 
+## Windows installer verification · 2.1.0
+
+The Windows test harness ran the same installation and removal engine in a separate profile. It used isolated shortcuts and a test registration entry. A fresh CPython 3.13.18 environment, the API and FFmpeg processed the two-track sample. Both SRT and WebVTT contained the four expected Traditional Chinese cues. Adding local AI installed the matching PyTorch CUDA wheels. The resulting speech service transcribed a short English recording with 13 timed words. The PC already had WebView2, the Visual C++ runtime, an Ollama executable and cached model weights. This run did not measure a complete first download on a new PC.
+
+Reopening setup offered Repair and Uninstall. Repair restored a damaged stylesheet. Removing the test installation deleted the private runtimes, application and test registration. The configuration, saved job database and a sample draft remained byte-for-byte identical. See [Windows setup](../installer/README.md) for the repeatable checks.
+
+This release passed 551 offline Python tests plus the live Wikipedia check, 108 frontend tests and 17 Rust tests (677 in total). The original measurements below refer to the earlier service evaluation.
+
 ## What was tested
 
 A local clone was built on the development PC, with a fresh Python environment for the API tests and an npm clean install. The Windows build used the existing compiler toolchain and cached Cargo dependencies. The Docker check built its own image, network and temporary data volume. This verifies a fresh source checkout on this computer. A second physical computer and an offline first installation have not been tested.

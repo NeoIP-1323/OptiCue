@@ -1,8 +1,8 @@
 [package]
 name = "opticue-desktop"
-version = "2.0.0"
+version = "2.1.0"
 description = "OptiCue"
-authors = ["ITP4258"]
+authors = ["OptiCue"]
 edition = "2021"
 
 [lib]

@@ -123,9 +123,10 @@ impl LauncherPaths {
         if let Some(exe) = &self.ollama {
             return exe.is_file().then(|| exe.clone());
         }
-        self.local_app_data
+        std::iter::once(self.root.join(r"ollama\ollama.exe"))
+            .chain(self.local_app_data
             .iter()
-            .map(|p| p.join(r"Programs\Ollama\ollama.exe"))
+            .map(|p| p.join(r"Programs\Ollama\ollama.exe")))
             .chain(self.search.iter().map(|p| p.join("ollama.exe")))
             .find(|p| p.is_file())
     }
@@ -988,6 +989,13 @@ mod tests {
         let paths = LauncherPaths::new(&root, |key| (key == "PATH").then(|| tools.clone().into()));
         assert_eq!(paths.cohere_python(), Some(scripts.join("pythonw.exe")));
         assert_eq!(paths.ollama_exe(), Some(tools.join("ollama.exe")));
+        let private = root.join("ollama");
+        fs::create_dir(&private).unwrap();
+        let private_exe = private.join("ollama.exe");
+        fs::write(&private_exe, b"").unwrap();
+        assert_eq!(paths.ollama_exe(), Some(private_exe.clone()));
+        fs::remove_file(private_exe).unwrap();
+        fs::remove_dir(private).unwrap();
         assert_eq!(paths.ffmpeg_bin().unwrap(), Some(tools.clone()));
 
         let paths = LauncherPaths::new(&root, |key| match key {

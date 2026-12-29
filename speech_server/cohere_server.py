@@ -9,6 +9,7 @@ Word times are Cohere Transcribe 2.0's own word timestamps (align_word_timestamp
 
 Run with the Cohere environment:
     .venv-cohere/Scripts/python.exe -m speech_server.cohere_server
+COHERE_SPEECH_DEVICE defaults to auto. Set it to cpu or a CUDA device to override.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 MODEL = os.environ.get("COHERE_SPEECH_MODEL", "CohereLabs/cohere-transcribe-2.0")
 ALIGNER = "Cohere Transcribe 2.0 word timestamps"
-DEVICE = os.environ.get("COHERE_SPEECH_DEVICE", "cuda")
+DEVICE = os.environ.get("COHERE_SPEECH_DEVICE", "").strip().lower() or "auto"
 PORT = int(os.environ.get("COHERE_SPEECH_PORT", "8101"))
 
 # Names the API sends when a spoken language is chosen (Qwen3-ASR names), mapped to Cohere language codes.
@@ -56,6 +57,24 @@ def _language_code(language: str | None) -> str | None:
     return None
 
 
+def _inference_target(torch):
+    """Resolve the device only when speech is requested, including on CPU-only builds."""
+    device = torch.device("cuda" if DEVICE == "auto" else DEVICE)
+    if device.type != "cuda":
+        return device, torch.float32
+    try:
+        if not torch.cuda.is_available():
+            raise RuntimeError("No usable CUDA device.")
+        with torch.cuda.device(device):
+            native_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    except (RuntimeError, AssertionError) as exc:
+        # The driver may list a device whose capabilities cannot be queried.
+        if DEVICE == "auto":
+            return torch.device("cpu"), torch.float32
+        raise RuntimeError("CUDA is unavailable. Set COHERE_SPEECH_DEVICE to auto or cpu.") from exc
+    return device, torch.bfloat16 if native_bf16 else torch.float16
+
+
 def _load():
     global _processor, _model
     if _model is not None:
@@ -63,17 +82,22 @@ def _load():
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
-    _processor = AutoProcessor.from_pretrained(MODEL)
-    _model = AutoModelForSpeechSeq2Seq.from_pretrained(MODEL, dtype=torch.bfloat16).to(DEVICE)
-    _model.eval()
+    device, dtype = _inference_target(torch)
+    processor = AutoProcessor.from_pretrained(MODEL)
+    model = AutoModelForSpeechSeq2Seq.from_pretrained(MODEL, dtype=dtype).to(device)
+    model.eval()
+    _processor, _model = processor, model
     return _processor, _model
 
 
 def _unload():
     global _processor, _model
+    was_cuda = _model is not None and _model.device.type == "cuda"
     _model = None
     _processor = None
     gc.collect()
+    if not was_cuda:
+        return
     try:
         import torch
         if torch.cuda.is_available():
@@ -119,7 +143,13 @@ def _restore_dropped_characters(words: list[dict], text: str) -> list[dict]:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "loaded": _model is not None, "device": DEVICE, "dtype": "bfloat16",
+    # Health checks run during desktop startup, before importing PyTorch.
+    model = _model
+    device = str(model.device) if model is not None else DEVICE
+    dtype = str(model.dtype).removeprefix("torch.") if model is not None else (
+        "float32" if DEVICE == "cpu" else "auto"
+    )
+    return {"status": "ok", "loaded": model is not None, "device": device, "dtype": dtype,
             "speech_hints": sorted(_CODE_NAMES),
             "model": MODEL, "aligner": ALIGNER}
 

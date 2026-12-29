@@ -83,6 +83,9 @@ def find_ollama() -> Path | None:
     explicit = _override("OPTICUE_OLLAMA_EXE")
     if explicit:
         return explicit if explicit.is_file() else None
+    bundled = PROJECT / "ollama" / "ollama.exe"
+    if bundled.is_file():
+        return bundled
     if local := os.environ.get("LOCALAPPDATA"):
         installed = Path(local) / "Programs" / "Ollama" / "ollama.exe"
         if installed.is_file():

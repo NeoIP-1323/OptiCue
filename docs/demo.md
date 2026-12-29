@@ -1,17 +1,15 @@
 # OptiCue demonstration
 
-**Course project · ITP4258 · 5 minutes**
+**Five-minute walkthrough · OptiCue 2.1**
 
-[Two-page presentation brief](OptiCue-demo.pdf) · [Evaluation and limitations](evaluation.md) · [System maps](architecture/OptiCue-Maps.html)
-
-[Print the two-page brief](OptiCue-demo.pdf) · [Testing report](evaluation.md) · [Interactive system maps](architecture/OptiCue-Maps.html)
+[Presentation brief](OptiCue-demo.pdf) · [Testing report](evaluation.md) · [Architecture slides](architecture/OptiCue-Maps.pptx) · [Interactive maps](architecture/OptiCue-Maps.html)
 
 The problem to demonstrate is how to turn a video into usable subtitles without making the user manually synchronize every line. OptiCue chooses the work from the available tracks and user settings, then keeps timing information available for editing.
 
 ## Prepare before presenting
 
-1. Follow the [setup instructions](../README.md#windows-desktop) or [start the Docker web app](../README.md#run-the-web-app-with-docker). Build while online. Keep the presentation computer on power.
-2. Use the included `output/demo/OptiCue-demo.mp4` from the Windows package. For a source checkout with FFmpeg on PATH, create the same example from the project root with `python -m tools.demo_media`. Python needs only its standard library for this command. The media tool needs the libx264 and mov_text encoders.
+1. Extract `OptiCue-Windows.zip`, open `OptiCue-Setup.exe` and choose **Install** while online. The silent example works with **Install local AI** cleared. For an AI demo leave it selected and complete the downloads in advance. The [Docker web app](../README.md#run-the-web-app-with-docker) is a separate deployment.
+2. Use `OptiCue-demo.mp4` beside the installer or in `%LOCALAPPDATA%\Programs\OptiCue\output\demo` after installation. For a source checkout with FFmpeg on PATH, create the same example from the project root with `python -m tools.demo_media`. Python needs only its standard library for this command. The media tool needs the libx264 and mov_text encoders.
 3. For an optional live AI run, prepare a short original recording and verify the services in advance. Keep [the evaluation](evaluation.md) open in case the model computer is unavailable. The bundled example is silent and has two text tracks.
 4. Close unrelated windows. Use a fresh sample job when sharing the screen to keep personal filenames, previous subtitles and local settings private.
 
@@ -34,6 +32,8 @@ The problem to demonstrate is how to turn a video into usable subtitles without 
 - The [API table](../README.md#api) covers 15 operations. On the running Docker instance, open [the API documentation](http://127.0.0.1:8001/docs). Show track inspection, job creation, polling and export in that order.
 - Use `docker compose ps` to show service health. The [disposable smoke test](../tests/docker_smoke.py) checks container startup, uploading, processing, timestamps and downloads with simulated models.
 - Explain the distinction between reconnecting to a running job and retrying a failed job. Reconnecting keeps polling the existing job. A retry checks that the input is unchanged before reusing valid checkpoints.
+
+Reopen setup to **Repair** or **Uninstall** after closing the desktop app. Removal asks for confirmation and keeps user data.
 
 ## If something fails
 
