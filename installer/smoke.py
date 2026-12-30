@@ -15,6 +15,11 @@ def exercise():
     import uvicorn
 
     root = Path.cwd()
+    filename = "THIRD_PARTY_NOTICES.txt"
+    assert filename in (root / ".opticue-installed").read_text(encoding="utf-8").splitlines()[1:]
+    notices = (root / filename).read_text(encoding="utf-8-sig")
+    assert all(term in notices for term in ("Gemma 4", "Cohere Transcribe", "Ollama", "FFmpeg"))
+    assert (root / "ffmpeg" / "LICENSE").is_file()
     sys.path.insert(0,str(root))
     os.environ.update(DATA_DIR=str(root/"data"),START_WORKER="true")
     os.environ["PATH"] = str(root/"ffmpeg/bin")+os.pathsep+os.environ["PATH"]

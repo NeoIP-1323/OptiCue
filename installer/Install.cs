@@ -178,7 +178,15 @@ internal sealed class Setup {
         if(!File.Exists(to))File.Move(from,to);
         else File.Replace(from,to,null);
     }
+    const string Notices = "THIRD_PARTY_NOTICES.txt";
+    public void ShowNotices() {
+        var file = At(Notices);
+        NoLink(file);
+        if (!File.Exists(file)) throw new IOException("Run Repair to restore the third-party notices.");
+        Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+    }
     static bool Allowed(string name) {
+        if (name == Notices) return true;
         return Regex.IsMatch(name,@"^(OptiCue\.exe|\.env\.example|output/demo/OptiCue-demo\.mp4|(app|speech_server)/[\w-]+\.py|app/static/[\w.-]+\.(js|html|css))$");
     }
     List<string> Extract(string staging) {
@@ -194,7 +202,7 @@ internal sealed class Setup {
                 if(Allowed(name))items.Add(name);
             }
         }
-        if(!items.Contains("OptiCue.exe")||!items.Contains("app/main.py"))throw new Exception("Incomplete setup package.");
+        if(!items.Contains(Notices)||!items.Contains("OptiCue.exe")||!items.Contains("app/main.py"))throw new Exception("Incomplete setup package.");
         return items;
     }
     public void Install(bool ai,CancellationToken token) {
@@ -217,6 +225,11 @@ internal sealed class Setup {
             Progress(5,"Preparing the Windows app","Checking the packaged desktop client and subtitle service.");
             Clean(stage);Directory.CreateDirectory(stage);
             List<string> items=Extract(stage);
+            // Allow retry after an interrupted copy, but preserve unrelated files on upgrade.
+            NoLink(At(Notices));
+            if (File.Exists(At(Notices)) && (!Exists || !File.ReadAllLines(State).Skip(1).Contains(Notices))
+                    && Digest(At(Notices)) != Digest(Path.Combine(stage, Notices)))
+                throw new IOException("Move the existing " + Notices + " out of the OptiCue folder and try again.");
             string zip=Path.Combine(runtime,"uv.zip"),uv=Path.Combine(runtime,"uv.exe");
             Progress(8,"Downloading the Python installer","Checking the download against its published SHA-256 checksum.");
             Download(UvUrl,zip,UvHash,token);

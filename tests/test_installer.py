@@ -108,7 +108,23 @@ def test_payload_contains_locked_dependencies_and_no_live_configuration(tmp_path
         assert {"app/main.py", ".env.example", "installer/models.py", "OptiCue.exe"} <= set(payload.namelist())
         assert not any(n == ".env" or n.startswith(("data/", "logs/", ".git/")) for n in payload.namelist())
         assert b"truststore==" in payload.read("installer/api.lock")
+        notices = payload.read("THIRD_PARTY_NOTICES.txt").decode("utf-8-sig").replace("\r\n", "\n")
+        assert all(term in notices for term in ("Gemma 4", "Cohere Transcribe", "Ollama", "FFmpeg"))
+        assert "](" not in notices.partition("Apache License 2.0\n")[0]
+        for filename in ("Apache-2.0.txt", "Ollama-MIT.txt", "GPL-3.0.txt", "desktop.txt"):
+            source = setup.HERE.parent / "docs" / "licenses" / filename
+            assert source.read_text(encoding="utf-8") in notices
         for name in ("api", "speech", "cpu", "cu128"):
             text = payload.read(f"installer/{name}.lock").decode().replace("\r", "").replace("\\\n", "")
             lines = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
             assert lines and all(re.search(r"sha256[:=][0-9a-f]{64}\b", line) for line in lines)
+
+
+def test_incomplete_notices_block_packaging(tmp_path):
+    guide = tmp_path / "THIRD_PARTY_NOTICES.md"
+    guide.write_text("# Third-party notices", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing or unsafe notice"):
+        package.offline_notices(tmp_path)
+    guide.write_text(" ", encoding="utf-8")
+    with pytest.raises(ValueError, match="Empty notice"):
+        package.offline_notices(tmp_path)

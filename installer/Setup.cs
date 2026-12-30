@@ -87,7 +87,13 @@ internal sealed class SetupForm : Form {
         cancel=ActionButton("Cancel",30,99);
         secondary=ActionButton("Repair",298,118);
         primary=ActionButton("Install",428,142,true);
-        secondary.Click+=delegate { if(confirm) Welcome(); else Run(false); };
+        secondary.Click+=delegate {
+            if(finished) {
+                try { engine.ShowNotices(); }
+                catch(Exception e) { MessageBox.Show(this,e.Message,Text); }
+            } else if(confirm) Welcome();
+            else Run(false);
+        };
         primary.Click+=delegate {
             if(finished) {
                 if(!removed) { try {engine.Launch();} catch(Exception e){ MessageBox.Show(this,e.Message,Text);return;} }
@@ -162,6 +168,7 @@ internal sealed class SetupForm : Form {
             note.Text=removed?"You can install OptiCue again at any time.":includeAI?
                 "Drop a video into the app, select your languages and choose Generate subtitles.":
                 "Choose an embedded text track. Turn off online research and AI review for model-free export.";
+            secondary.Text="Notices"; secondary.Visible=!removed;
             primary.Text=removed?"Close":"Open OptiCue"; cancel.Visible=!removed;cancel.Text="Close";
             AcceptButton=primary;
         } catch(Exception e) {

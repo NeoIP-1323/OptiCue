@@ -7,9 +7,11 @@ The Windows release contains a per-user installer for x64 Windows 10 and 11. It 
 - Creates `%LOCALAPPDATA%\Programs\OptiCue` and checks for WebView2 and the Visual C++ runtime. If a runtime is missing, setup downloads the Microsoft installer and checks its publisher. Windows may prompt for administrator approval for the shared Visual C++ runtime.
 - Extracts the compiled Tauri application, Python API, speech service and a generated two-track example. No GitHub password or API key is needed by setup.
 - Checks a pinned uv archive, installs CPython 3.13.18 under `.runtime` without registering it globally, and sets up `.venv`. The package lists specify hashes for binary wheels. The FFmpeg and FFprobe build is also verified before use.
-- When local AI is selected, creates `.venv-cohere`, chooses CUDA 12.8 for compatible NVIDIA cards or CPU otherwise, and checks PyTorch and the speech service. Setup obtains the public [Cohere Transcribe model](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) and [Gemma 4](https://ollama.com/library/gemma4:12b). It uses an existing Ollama CLI when available and downloads the standalone runtime otherwise. Check each model's licence for your intended use.
+- When local AI is selected, creates `.venv-cohere`, chooses CUDA 12.8 for compatible NVIDIA cards or CPU otherwise, and checks PyTorch and the speech service. Setup obtains the public [Cohere Transcribe model](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) and [Gemma 4](https://ollama.com/library/gemma4:12b). It uses an existing Ollama CLI when available and downloads the standalone runtime otherwise. See [third-party notices](../THIRD_PARTY_NOTICES.md) for the model, runtime and media tool licenses.
 - Reuses shared model caches. Keep a connection available during setup. On a fresh PC the two model downloads alone total approximately 12.3 GB. Additional packages vary by device. Allow 30 GB free for local AI or 2 GB for the smaller install. The progress bar indicates the current installation stage.
 - Creates desktop and Start menu shortcuts, registers an entry in Windows Installed apps and only creates a local `.env` if one does not exist.
+
+After installation or repair, select **Notices** to open the third-party license texts offline. You can also open `%LOCALAPPDATA%\Programs\OptiCue\THIRD_PARTY_NOTICES.txt` from File Explorer. Both setup options include this file. Repair restores it if missing and uninstall removes it.
 
 ## Recovery and removal
 
@@ -40,6 +42,8 @@ python installer\smoke.py
 ```
 
 The smoke test uses its own API port. It inspects two subtitle tracks in the bundled video, checks the four converted cues and exports SRT and WebVTT. The installer’s Python tests cover integrity, cancellation and device selection. To refresh the pinned Windows wheel hashes after a requirements change, run `python installer\refresh_locks.py <uv.exe> <python.exe>` from a clean checkout with an x64 Python 3.13 interpreter and review the resulting lockfiles.
+
+Before publishing a build, compare the model identifiers and archive versions with the [third-party notices](../THIRD_PARTY_NOTICES.md). Refresh the [desktop attributions](../docs/licenses/desktop.txt) when the npm or Cargo dependency graph changes. Include applicable license texts and source information with any redistributed components.
 
 ## Component sources
 
