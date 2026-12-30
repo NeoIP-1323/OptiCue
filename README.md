@@ -28,3 +28,5 @@ The desktop and Docker deployments each run a FastAPI service with one worker, a
 
 - [Build from source](docs/development.md) · [Run the tests](docs/development.md#developer-checks) · [Logs and recovery](docs/maintenance.md)
 - [Subtitle timing and quality checks](docs/subtitle-quality.md) · [Japanese segmentation, name resolution and honorifics](docs/japanese.md)
+
+[Third-party notices](THIRD_PARTY_NOTICES.md)
