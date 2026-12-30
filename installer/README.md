@@ -15,7 +15,7 @@ After installation or repair, select **Notices** to open the third-party license
 
 ## Recovery and removal
 
-To upgrade from 2.1, close all OptiCue windows and run the newly downloaded 2.2.0 installer. Choose **Repair** to update in place. The copy already installed on your PC contains the previous version. If you run the subtitle API separately, restart it with the updated code before opening OptiCue.
+To upgrade from 2.1 or 2.2.0, close all OptiCue windows and run the newly downloaded [2.2.1 installer](https://github.com/NeoIP-1323/OptiCue/releases/download/v2.2.1/OptiCue-Setup.exe). Choose **Repair** to update in place. The copy already installed on your PC contains the previous version. If you run the subtitle API separately, restart it with the updated code before opening OptiCue.
 
 Close the app before repair or removal. Use one copy at a time. A development copy and the installed desktop can otherwise connect to the same local services. Reopen the same EXE and use **Repair** to restore the application and dependencies. If you initially skipped AI, tick the checkbox before choosing **Repair**. If setup did not finish, reopen it and choose **Retry**. Check the local log at `%LOCALAPPDATA%\OptiCue\Setup\setup.log` for a failed step. Review it before sharing.
 

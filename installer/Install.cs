@@ -17,7 +17,7 @@ using Microsoft.Win32;
 internal sealed class Setup {
     const string Identity="OptiCue.Windows.x64.1";
 #if QA
-    const string Registration=@"Software\OptiCueSetupLab\2.2.0";
+    const string Registration=@"Software\OptiCueSetupLab\2.2.1";
 #else
     const string Registration=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OptiCue";
 #endif
@@ -283,7 +283,7 @@ internal sealed class Setup {
         Shortcuts(false);
         using(var k=Registry.CurrentUser.CreateSubKey(Registration)){
             k.SetValue("DisplayName","OptiCue");k.SetValue("Publisher","OptiCue");
-            k.SetValue("DisplayVersion","2.2.0");k.SetValue("DisplayIcon",At("OptiCue.exe"));
+            k.SetValue("DisplayVersion","2.2.1");k.SetValue("DisplayIcon",At("OptiCue.exe"));
             k.SetValue("InstallLocation",root);k.SetValue("UninstallString",Quote(Manager));
             k.SetValue("NoModify",1,RegistryValueKind.DWord);
         }

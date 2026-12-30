@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("OptiCue Setup")]
 [assembly: AssemblyProduct("OptiCue")]
 [assembly: AssemblyCompany("OptiCue")]
-[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.2.1.0")]
 
 internal static class Program {
     [STAThread] static int Main(string[] args) {
@@ -71,7 +71,7 @@ internal sealed class SetupForm : Form {
         Controls.Add(header);
         header.Controls.Add(new PictureBox {Image=Icon.ToBitmap(),Bounds=new Rectangle(28,16,40,40),SizeMode=PictureBoxSizeMode.Zoom});
         Copy(header,"OptiCue",80,9,265,51,17,Color.White,true);
-        var tag=Copy(header,"Windows  ·  2.2.0",339,12,229,46,10,Color.FromArgb(210,219,239));
+        var tag=Copy(header,"Windows  ·  2.2.1",339,12,229,46,10,Color.FromArgb(210,219,239));
         tag.TextAlign=ContentAlignment.MiddleRight;
         title=Copy(this,"",27,87,552,45,16,ink,true);
         message=Copy(this,"",29,134,543,64,10.5f,muted);
@@ -116,7 +116,7 @@ internal sealed class SetupForm : Form {
             tag.Text=String.Format("{0}%   ·   {1}:{2:00}",progress.Value,(int)elapsed.Elapsed.TotalMinutes,elapsed.Elapsed.Seconds);
         };
         FormClosed+=delegate {clock.Dispose();};
-        resetHeader=delegate {tag.Text="Windows  ·  2.2.0";};
+        resetHeader=delegate {tag.Text="Windows  ·  2.2.1";};
         Scale(new SizeF(scale,scale));
         CancelButton=cancel; Welcome();
     }

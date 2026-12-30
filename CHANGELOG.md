@@ -1,5 +1,20 @@
 # Release notes
 
+## 2.2.1
+
+### Third-party notices
+
+- Read the [third-party notices](https://github.com/NeoIP-1323/OptiCue/blob/v2.2.1/THIRD_PARTY_NOTICES.md) for Gemma 4, Cohere Transcribe, Ollama, FFmpeg and the desktop libraries.
+- Choose **Notices** after setup to read the license texts offline. Both installation options save `THIRD_PARTY_NOTICES.txt` beside `OptiCue.exe`.
+
+### Windows
+
+- To update from 2.1 or 2.2.0, close OptiCue, run the **new** [Windows installer](https://github.com/NeoIP-1323/OptiCue/releases/download/v2.2.1/OptiCue-Setup.exe) and choose **Repair**. Your settings, jobs and exports stay in place.
+- Repair restores a missing notices file. Uninstall removes the installed copy.
+- Fixed an uninstall failure when files in the private Python environment had paths longer than 260 characters.
+
+[Compare 2.2.0 and 2.2.1](https://github.com/NeoIP-1323/OptiCue/compare/v2.2.0...v2.2.1)
+
 ## 2.2.0
 
 ### Subtitle generation
