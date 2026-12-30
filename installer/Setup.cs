@@ -13,6 +13,9 @@ using System.Windows.Forms;
 
 internal static class Program {
     [STAThread] static int Main(string[] args) {
+        // Python cache paths can exceed MAX_PATH during repair and removal.
+        AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+        AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
