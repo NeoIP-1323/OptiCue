@@ -121,6 +121,13 @@ Open the gear at the top right, next to **Local services**, to control audio pre
 
 **Advanced settings** has five sections. Appearance applies to both windows. Processing controls language selection memory, job details and model cleanup. The optional cleanup only requests unloading a model used during generation on a local Ollama server started by this app. Speech releases its models before language processing. The Export section chooses the format and location for an explicit export. When a file already exists, the app opens Save As. Notifications are subject to Windows notification and sound settings. Diagnostics can check services, open the log folder and copy a brief summary that omits file paths and subtitle text.
 
+### Stopping a generation
+
+While generating subtitles, select the round **■ Stop generation** button beside **Generating subtitles…**. In the browser it appears beside **Progress**. The control disappears once the job ends. Your source file stays unchanged. The last stopped job remains available when you reopen OptiCue.
+
+- **Resume from saved work** uses the original settings and reuses completed checkpoints. An interrupted step may run again. Keep the original media in place.
+- **Start over** returns to setup so you can correct the language, track or other settings. Check your choices and select **Generate subtitles** to start a separate job. Starting a new job replaces the previous job reminder.
+
 ### Returning to your work
 
 The desktop remembers the most recent job and its local media path on this device. An active job reconnects when the service is ready. Choose **Reopen** to return to a completed result and saved drafts. If the file is offline, saved subtitles can still be exported. After a failure, **Retry from saved work** rechecks the source, keeps the original options and reuses compatible checkpoints. Changes to the input require a new generation. Older installations did not record the information required for this feature.
@@ -211,7 +218,8 @@ The example uses CPU execution. Set `SPEECH_URL=http://127.0.0.1:8100` for the s
 | POST | `/api/v1/subtitle-tracks` | Inspect a localhost-only `local_path` or multipart `file`. Returns subtitle and audio tracks, absolute stream indexes and a shared file fingerprint. Browser uploads also return a single-use `upload_token` that expires after 15 minutes. |
 | POST | `/api/v1/jobs` | Supply one of `local_path`, `file` or `upload_token`. For a confirmed text track, send `subtitle_stream` and `subtitle_fingerprint` from inspection. To transcribe a selected soundtrack, send its absolute `audio_stream` and the scan's fingerprint as `audio_fingerprint`. The subtitle and audio selections are mutually exclusive. Optional settings include `title`, `spoken_language`, `target_language`, `audio_preprocessing`, `research_enabled`, `review_mode` and `release_models`. |
 | GET | `/api/v1/jobs` | Recent jobs. |
-| POST | `/api/v1/jobs/{job_id}/retry` | Requeue a failed job with verified media and its saved options. Reject duplicate requests and changed inputs. |
+| POST | `/api/v1/jobs/{job_id}/cancel` | Stop a queued or running job. Returns the job with status `cancelled`. Repeating the request is safe. Completed and failed jobs return 409. Desktop jobs require a local request. |
+| POST | `/api/v1/jobs/{job_id}/retry` | Resume a stopped or failed job with verified media and its saved options. Reject duplicate requests and changed inputs. |
 | POST | `/api/v1/jobs/{job_id}/reconnect` | Local desktop only. Verify the saved `local_path` and return the job and media availability. |
 | GET | `/api/v1/jobs/{job_id}` | Stage, progress, language decisions, checks and downloads. |
 | GET | `/api/v1/jobs/{job_id}/background` | Saved research or the reason it was skipped. |

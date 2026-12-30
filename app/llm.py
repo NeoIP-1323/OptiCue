@@ -5,12 +5,11 @@ import json
 import math
 import os
 import re
-import time
 from typing import Any, Protocol
 
 import httpx
 
-from . import progress
+from . import cancellation, progress
 
 FENCE = chr(96) * 3
 
@@ -57,7 +56,7 @@ def _context_size(messages, tools, schema, num_predict, preferred=None) -> int:
 def _post_model(url, **kwargs):
     """Retry an explicitly temporary provider error once, respecting any longer delay."""
     try:
-        response = httpx.post(url, **kwargs)
+        response = cancellation.request("POST", url, **kwargs)
         if response.status_code in (429, 503):
             try:
                 delay = float(getattr(response, "headers", {}).get("retry-after", 1))
@@ -65,8 +64,8 @@ def _post_model(url, **kwargs):
                 return response
             if 0 <= delay <= 5:
                 progress.note_retry()
-                time.sleep(delay)
-                response = httpx.post(url, **kwargs)
+                cancellation.sleep(delay)
+                response = cancellation.request("POST", url, **kwargs)
         return response
     except httpx.HTTPError as exc:
         raise LLMError(f"cannot reach language model ({type(exc).__name__})") from exc
@@ -155,7 +154,7 @@ class OllamaClient:
         # Reuse the current allocation when possible. Changing num_ctx between
         # short and long requests can make Ollama reload the same model.
         try:
-            response = httpx.get(f"{self.base_url}/api/ps", timeout=2.0)
+            response = cancellation.request("GET", f"{self.base_url}/api/ps", timeout=2.0)
             if response.status_code == 200:
                 for model in response.json().get("models", []):
                     name = model.get("name") or model.get("model") or ""
@@ -166,7 +165,7 @@ class OllamaClient:
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
             pass
         try:
-            response = httpx.post(f"{self.base_url}/api/show", json={"model": self.model}, timeout=2.0)
+            response = cancellation.request("POST", f"{self.base_url}/api/show", json={"model": self.model}, timeout=2.0)
             if response.status_code == 200:
                 details = response.json()
                 info = details.get("model_info") or {}
@@ -189,7 +188,7 @@ class OllamaClient:
         try:
             httpx.post(f"{self.base_url}/api/generate",
                        json={"model": self.model, "keep_alive": 0, "stream": False},
-                       timeout=5.0, trust_env=False).raise_for_status()
+                       timeout=1.0 if cancellation.requested() else 5.0, trust_env=False).raise_for_status()
         except httpx.HTTPError:
             # The server's own expiry remains in effect if cleanup is unavailable.
             pass

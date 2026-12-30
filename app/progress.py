@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from math import isfinite
 from statistics import median
 
+from . import cancellation
 
 _current = ContextVar("subtitle_work", default=None)
 
@@ -38,6 +39,7 @@ def track_work(progress):
 
 
 def note_work(completed: int, total: int, unit: str):
+    cancellation.check()
     tracker = _current.get()
     if tracker is not None:
         tracker.pending = (max(0, min(completed, total)), total, unit)
@@ -49,6 +51,7 @@ def advance_work():
 
 
 def note_retry():
+    cancellation.check()
     tracker = _current.get()
     if tracker is not None:
         tracker.retries += 1
@@ -68,6 +71,7 @@ STAGE_LABELS = {
     "verifying-names": "Verifying names",
     "finalizing": "Saving subtitles",
     "done": "Done",
+    "cancelled": "Stopped",
 }
 
 

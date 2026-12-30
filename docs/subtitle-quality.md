@@ -74,7 +74,7 @@ A job at 100% has finished the scheduled work. Check **Review recommended** for 
 | `translated.srt`, `translated.vtt` | Target-language output when requested and generated |
 | `recovery/`, `speech-checkpoints/` | Intermediate job-local results. Completed jobs remove these temporary responses. |
 
-On startup an interrupted running job re-enters the single worker queue. Reuse depends on media identity, configuration and prompt content. Speech reuse also checks the extracted waveform and service identity. Empty or estimated responses are eligible for another attempt. Model responses are revalidated by the requesting stage. A cache miss costs processing time and cannot transfer another job's words. Keep only one worker per database.
+On startup an interrupted running job re-enters the single worker queue. A job stopped deliberately waits for **Resume from saved work**. **Start over** lets you choose new settings for a separate job. Reuse depends on media identity, configuration and prompt content. Speech reuse also checks the extracted waveform and service identity. Empty or estimated responses are eligible for another attempt. Model responses are revalidated by the requesting stage. A cache miss costs processing time and cannot transfer another job's words. Keep only one worker per database.
 
 ## Tuning and tests
 

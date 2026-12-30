@@ -58,6 +58,7 @@ export function Progress({job: lastJob, busy, selected, preview, previewMode, de
   const job = nextRun ? null : lastJob;
   const done = job?.status === "done";
   const failed = job?.status === "failed";
+  const stopped = job?.status === "cancelled" && !busy;
   const queued = job?.status === "queued";
   const disconnected = busy && pollFailures > 0;
   const percent = Math.max(0, Math.min(100, job?.percent ?? 0));
@@ -99,6 +100,10 @@ export function Progress({job: lastJob, busy, selected, preview, previewMode, de
     heading = warning ? "Subtitles ready for review" : "Subtitles ready";
     detail = `${formatElapsed(elapsed)} elapsed`;
     if (job.translation_skip_reason && job.target_language !== "none") detail += " · Translation skipped (" + job.translation_skip_reason + ")";
+  } else if (stopped) {
+    heading = "Generation stopped";
+    detail = job.can_retry ? "Completed work is saved. An unfinished step may run again."
+      : "Choose your settings and generate again.";
   } else if (failed) {
     heading = "Generation failed";
     detail = (readingTrack ? "Reading built-in subtitles" : stageDisplayLabel(job.failed_stage || job.stage))
@@ -130,13 +135,13 @@ export function Progress({job: lastJob, busy, selected, preview, previewMode, de
         aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
         <div style={{width: percent + "%"}}/>
       </div>
-      <ol className="generation-steps">
+      {!stopped && <ol className="generation-steps">
         {plan.map((step, index) => <li key={step.key} className={step.state}
           aria-current={step.state === "active" ? "step" : undefined}>
           <span>{step.state === "completed" ? <Check/> : step.state === "failed" ? <X/> : index+1}</span>
           {step.key === "double-checking" ? reviewStep : steps[step.key]}
         </li>)}
-      </ol>
+      </ol>}
     </div>
     {busy && times && detailed && <details className="processing-details">
       <summary>Processing details</summary>
@@ -162,7 +167,7 @@ export function Progress({job: lastJob, busy, selected, preview, previewMode, de
         {speech.reused_chunks !== undefined && " · " + speech.reused_chunks + " reused"}</dd></div>}
       </dl>
     </details>}
-    {!done && !failed && <div className={`resource-note ${disconnected || stalled ? "attention" : ""}`}>
+    {!done && !failed && !stopped && <div className={`resource-note ${disconnected || stalled ? "attention" : ""}`}>
       <Cpu/><span>{hint}</span>
       {disconnected && retryServices && <button type="button" className="app-button" onClick={retryServices}>
         Retry services

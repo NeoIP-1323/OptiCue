@@ -8,6 +8,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from . import cancellation
+
 
 def atomic_text(path: Path, body: str):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -156,8 +158,11 @@ class ResumableModel:
         return getattr(self.client, key)
 
     def chat(self, messages, **kwargs):
+        cancellation.check()
         if not kwargs.get("json_mode") or kwargs.get("tools"):
-            return self.client.chat(messages, **kwargs)
+            reply = self.client.chat(messages, **kwargs)
+            cancellation.check()
+            return reply
         name = "batch-" + fingerprint([messages, kwargs])
         if name not in self.written:
             reply = self.recovery.load(name)
@@ -165,6 +170,7 @@ class ResumableModel:
                 self.written.add(name)
                 return reply
         reply = self.client.chat(messages, **kwargs)
+        cancellation.check()
         try:
             data = json.loads(reply.get("content", ""))
         except (TypeError, ValueError):

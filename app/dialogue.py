@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
+from . import cancellation
 _LOG = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 _RATE = 16000
@@ -60,6 +61,7 @@ def _scores(wav, model, progress=None):
     frames = wav.getnframes()
     report_after = 0.0
     while block := wav.readframes(size):
+        cancellation.check()
         samples = array.array("h", block.ljust(size * 2, b"\0"))
         if sys.byteorder != "little":
             samples.byteswap()

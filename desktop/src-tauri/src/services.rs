@@ -321,7 +321,7 @@ fn api_metadata() -> Option<serde_json::Value> {
     // online research even if the user switched it off.
     serde_json::from_str::<serde_json::Value>(&body)
         .ok()
-        .filter(|v| v["status"] == "ok" && v["generation_options"] == true)
+        .filter(|v| v["status"] == "ok" && v["generation_options"] == true && v["job_cancellation"] == true)
 }
 
 fn api_ready() -> bool {

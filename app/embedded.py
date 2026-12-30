@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from threading import Timer
 
+from . import cancellation
 from .audio import _MEDIA_FLAGS, _video_dimensions
 from .languages import LANGUAGES, normalize_requested_spoken
 
@@ -49,11 +50,12 @@ class EmbeddedError(RuntimeError):
 
 def _read(args: list[str], limit: int, timeout: int) -> str:
     """Bound both the time spent scanning a damaged file and the captured metadata/text."""
+    cancellation.check()
     try:
         with subprocess.Popen(
             args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, creationflags=_MEDIA_FLAGS,
-        ) as proc:
+        ) as proc, cancellation.interruptible(proc.kill):
             timer = Timer(timeout, proc.kill)
             timer.daemon = True
             timer.start()

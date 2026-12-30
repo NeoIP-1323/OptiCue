@@ -13,6 +13,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from . import cancellation
 from .progress import note_retry
 from .languages import wiki_lang
 from .titles import normalize_title, title_key
@@ -232,7 +233,8 @@ class WikipediaLookup:
                 budget.metrics["http_retries"] += 1
             started = time.monotonic()
             try:
-                r = httpx.get(url, params=params, headers=self.headers, timeout=timeout, follow_redirects=True)
+                r = cancellation.request("GET", url, params=params, headers=self.headers,
+                                         timeout=timeout, follow_redirects=True)
             except httpx.HTTPError as exc:
                 # Avoid retrying every entity when the provider is unavailable.
                 self._cooldowns[host] = time.monotonic() + self.timeout
@@ -263,7 +265,7 @@ class WikipediaLookup:
                 if budget:
                     budget.metrics["http_cooldown"] = True
                 raise LookupError(f"lookup returned {r.status_code}, provider cooling down")
-            time.sleep(delay)
+            cancellation.sleep(delay)
             if budget:
                 budget.metrics["http_seconds"] += delay
 

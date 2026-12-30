@@ -337,6 +337,9 @@ fn check_job_support(
     if health["status"] != "ok" || health["generation_options"] != true {
         return Err("Restart the subtitle service to use your generation settings.".into());
     }
+    if health["job_cancellation"] != true {
+        return Err("Restart the subtitle service to enable stopping and resuming jobs.".into());
+    }
     if embedded && health["embedded_subtitles"] != true {
         return Err("Restart the subtitle service to use built-in subtitles.".into());
     }
@@ -436,7 +439,7 @@ async fn recover_subtitle_job(
         if state["job"]["job_id"].as_str() != Some(job_id.as_str()) {
             return Err("The subtitle service returned a different job.".into());
         }
-        if !retry || state["job"]["status"] != "failed" {
+        if !retry || !matches!(state["job"]["status"].as_str(), Some("failed" | "cancelled")) {
             return Ok(state);
         }
         if state["media_ok"] != true {
@@ -447,6 +450,22 @@ async fn recover_subtitle_job(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn cancel_subtitle_job(window: WebviewWindow, job_id: String) -> Result<Value, String> {
+    if window.label() != "main" || !job_id.starts_with("job_")
+        || !job_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("Invalid stop request.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let job = post_local_form(&format!("jobs/{job_id}/cancel"), &[])?;
+        if job["job_id"].as_str() != Some(job_id.as_str()) || job["status"] != "cancelled" {
+            return Err("The subtitle service did not confirm the stop request.".into());
+        }
+        Ok(job)
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -733,6 +752,7 @@ pub fn run() {
             ensure_backend_services,
             fetch_languages,
             create_subtitle_job,
+            cancel_subtitle_job,
             poll_subtitle_job,
             recover_subtitle_job,
             fetch_subtitle_text,
@@ -770,6 +790,8 @@ mod tests {
         let mut api = serde_json::json!({
             "status": "ok", "generation_options": true, "embedded_subtitles": true
         });
+        assert!(check_job_support(&api, false, None).is_err());
+        api["job_cancellation"] = Value::Bool(true);
         assert!(check_job_support(&api, false, Some(false)).is_err());
         assert!(check_job_support(&api, false, Some(true)).is_err());
         assert!(check_job_support(&api, false, None).is_ok());

@@ -128,7 +128,9 @@
     </dialog>
 
     <section id="job" hidden>
+      <button type="button" id="stop-job" hidden title="Stop generation" aria-label="Stop generation"></button>
       <h2>Progress</h2>
+      <p id="stop-error" class="error" role="alert" hidden></p>
       <p id="job-name" class="muted" hidden></p>
       <div class="progress" role="progressbar" aria-label="Generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress">
         <div class="bar" id="bar"></div>
@@ -139,6 +141,7 @@
       <p class="muted" id="research-summary" hidden></p>
       <ol id="stages" class="stages"></ol>
       <p id="failed" class="error" hidden></p>
+      <button type="button" id="start-over" class="secondary" hidden>Start over</button>
       <button type="button" id="retry-job" hidden>Retry from saved work</button>
       <p id="retry-error" role="alert" class="error" hidden></p>
 

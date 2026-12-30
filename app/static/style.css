@@ -26,6 +26,9 @@ input[type="text"], select { display: block; width: 100%; margin-top: 6px; paddi
 .drop-note { font-weight: 400; color: #667; font-size: 13px; }
 button { margin-top: 8px; padding: 11px 22px; font: inherit; font-weight: 650; border: 0; border-radius: 8px; background: #2457d6; color: #fff; cursor: pointer; }
 button:disabled { opacity: 0.6; cursor: default; }
+#stop-job { float: right; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 50%; background: #b72039; }
+#stop-job::before { content: ""; width: 14px; height: 14px; background: currentColor; border-radius: 2px; }
+#stop-job:enabled:hover { background: #92132b; }
 .progress { height: 16px; background: #e4e7ee; border-radius: 9px; overflow: hidden; }
 .bar { height: 100%; width: 0; background: #2457d6; transition: width 0.4s; }
 .bar.failed { background: #c62828; }

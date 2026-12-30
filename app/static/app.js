@@ -20,6 +20,8 @@ let speechHints = null;
 let languagesReady = false;
 let busy = false;
 let activeJob = null;
+// A resumed job keeps its ID. Ignore callbacks from a previous attempt.
+let followVersion = 0;
 const lastJobKey = "subtitle.web.last-job.v1";
 const stream = $("audio-stream");
 
@@ -445,13 +447,22 @@ function setGenerating(generating) {
   $("submit").disabled = busy || !languagesReady;
   $("file").disabled = busy;
   $("retry-job").disabled = busy;
+  $("start-over").disabled = busy;
   $("reopen").disabled = busy;
   $("review-mode").disabled = busy;
   $("upload-form").inert = busy;
+  if (!busy) {
+    $("stop-job").hidden = true;
+    $("stop-error").hidden = true;
+  }
 }
 
 function followJob(id) {
   activeJob = id;
+  $("stop-job").disabled = false;
+  $("stop-job").hidden = true;
+  $("start-over").hidden = true;
+  $("retry-job").textContent = "Retry from saved work";
   try { localStorage.setItem(lastJobKey, id); } catch { /* Session only. */ }
   $("recent-job").hidden = true;
   $("job").hidden = false;
@@ -464,7 +475,7 @@ function followJob(id) {
   $("percent").textContent = "0%";
   $("stage").textContent = "Queued";
   setGenerating(true);
-  poll(id);
+  poll(id, ++followVersion);
 }
 
 function forgetJob(id) {
@@ -486,6 +497,7 @@ async function restoreLastJob() {
     if (!response.ok) throw new Error();
     const job = await response.json();
     if (busy || activeJob || !job.job_id || job.job_id !== id) return;
+    if (job.status === "cancelled") return stopped(job);
     if (["running", "queued"].includes(job.status)) return followJob(id);
     $("recent-name").textContent = job.original_filename || job.title || "Last web job";
     $("recent-status").textContent = job.status === "done" ? "Subtitles ready"
@@ -511,10 +523,64 @@ $("retry-job").addEventListener("click", async () => {
   }
 });
 
-async function poll(jobId) {
+function stopped(job) {
+  ++followVersion;
+  activeJob = job.job_id;
+  $("job").hidden = false;
+  $("job-name").hidden = !job.original_filename;
+  $("job-name").textContent = job.original_filename || "";
+  $("stage").textContent = "Generation stopped";
+  const pct = Math.max(0, Math.min(100, job.percent || 0));
+  $("percent").textContent = pct + "%";
+  $("bar").style.width = pct + "%";
+  $("progress").setAttribute("aria-valuenow", pct);
+  $("work-progress").hidden = false;
+  $("work-progress").textContent = job.can_retry
+    ? "Resume uses the original settings. Start over to change them."
+    : "This job cannot be resumed. Start over to choose your settings.";
+  $("stages").replaceChildren();
+  $("retry-job").hidden = !job.can_retry;
+  $("retry-job").textContent = "Resume from saved work";
+  $("start-over").hidden = false;
+  displaySource(null);
+  setGenerating(false);
+}
+
+$("start-over").addEventListener("click", () => {
+  if (busy) return;
+  activeJob = null;
+  $("job").hidden = true;
+  $("upload-form").scrollIntoView({ block: "start" });
+  ($("file").files.length ? source : $("file")).focus();
+});
+
+$("stop-job").addEventListener("click", async () => {
+  const id = activeJob;
+  const version = followVersion;
+  const button = $("stop-job");
+  if (!busy || !id || button.hidden || button.disabled) return;
+  button.disabled = true;
+  $("stop-error").hidden = true;
+  try {
+    const job = await postForm("/api/v1/jobs/" + id + "/cancel", new FormData());
+    if (version !== followVersion || !busy || activeJob !== id || button.hidden) return;
+    if (job.job_id !== id || job.status !== "cancelled") throw new Error();
+    stopped(job);
+  } catch {
+    if (version !== followVersion || !busy || activeJob !== id || button.hidden) return;
+    button.disabled = false;
+    $("stop-error").textContent = "Couldn’t confirm the stop request. Check the connection and try again.";
+    $("stop-error").hidden = false;
+  }
+});
+
+async function poll(jobId, version) {
+  const current = () => busy && activeJob === jobId && version === followVersion;
+  if (!current()) return;
   let job;
   try {
     const res = await fetch("/api/v1/jobs/" + jobId);
+    if (!current()) return;
     if (res.status === 404) {
       forgetJob(jobId);
       $("stage").textContent = "Job no longer available";
@@ -525,10 +591,14 @@ async function poll(jobId) {
     if (!res.ok) throw new Error();
     job = await res.json();
   } catch {
+    if (!current()) return;
     $("stage").textContent = "Reconnecting to the service…";
-    setTimeout(() => poll(jobId), 2500);
+    setTimeout(() => poll(jobId, version), 2500);
     return;
   }
+  if (!current()) return;
+  if (job.status === "cancelled") return stopped(job);
+  $("stop-job").hidden = !["queued", "running"].includes(job.status);
   const pct = job.status === "done" ? 100 : Math.max(0, Math.min(99.9, job.percent || 0));
   $("job-name").hidden = !job.original_filename;
   $("job-name").textContent = job.original_filename || "";
@@ -578,7 +648,7 @@ async function poll(jobId) {
       setGenerating(false);
     }
   } else {
-    setTimeout(() => poll(jobId), 1000);
+    setTimeout(() => poll(jobId, version), 1000);
   }
 }
 

@@ -121,14 +121,29 @@ class Database:
             self._conn.execute(f"INSERT INTO jobs ({cols}) VALUES ({marks})", list(job.values()))
             self._conn.commit()
 
-    def update_job(self, job_id: str, **fields: Any) -> None:
+    def update_job(self, job_id: str, **fields: Any) -> bool:
         if not fields:
-            return
+            return False
         fields["updated_at"] = now()
         sets = ", ".join(f"{k} = ?" for k in fields)
         with self._lock:
-            self._conn.execute(f"UPDATE jobs SET {sets} WHERE job_id = ?", [*fields.values(), job_id])
+            # A worker may already be committing progress or results when Stop arrives.
+            changed = self._conn.execute(
+                f"UPDATE jobs SET {sets} WHERE job_id = ? AND status != 'cancelled'", [*fields.values(), job_id]
+            )
             self._conn.commit()
+            return changed.rowcount == 1
+
+    def cancel_job(self, job_id: str, attempt_at: str | None) -> dict[str, Any] | None:
+        """Stop just the observed attempt. Keep its progress and all saved work."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                """UPDATE jobs SET status='cancelled', stage='cancelled', stage_detail=NULL,
+                failed_stage=NULL, error=NULL, updated_at=?
+                WHERE job_id=? AND attempt_at IS ? AND status IN ('queued','running')""",
+                (now(), job_id, attempt_at),
+            )
+            return self.get_job(job_id)
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -142,18 +157,22 @@ class Database:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def retry_failed(self, job_id: str, signature: str) -> dict[str, Any] | None:
-        """Only one caller can take a failed job back into the queue."""
-        stamp = now()
+    def retry_job(self, job: dict[str, Any]) -> dict[str, Any] | None:
+        """Only one caller can resume a particular stopped or failed attempt."""
+        if job["status"] not in ("failed", "cancelled") or not job.get("source_signature"):
+            return None
+        # A user can resume, stop and resume again in the same second.
+        stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
         with self._lock, self._conn:
             changed = self._conn.execute(
-                """UPDATE jobs SET status='queued', stage='uploaded', percent=0,
+                """UPDATE jobs SET status='queued', stage='uploaded',
+                percent=CASE WHEN status='cancelled' THEN percent ELSE 0 END,
                 error=NULL, failed_stage=NULL, work_progress=NULL, stage_detail=NULL,
                 attempt_at=?, updated_at=?
-                WHERE job_id=? AND status='failed' AND source_signature=?""",
-                (stamp, stamp, job_id, signature),
+                WHERE job_id=? AND status=? AND source_signature=? AND attempt_at IS ?""",
+                (stamp, stamp, job["job_id"], job["status"], job["source_signature"], job["attempt_at"]),
             )
-            return self.get_job(job_id) if changed.rowcount == 1 else None
+            return self.get_job(job["job_id"]) if changed.rowcount == 1 else None
 
     def queued_jobs(self) -> list[str]:
         with self._lock:

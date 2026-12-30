@@ -19,7 +19,7 @@ import type {
   StartupProgressEvent,
 } from "./types";
 
-import { ArrowRight, AudioLines, Captions, ChevronDown, FolderOpen, RefreshCw, X } from "lucide-react";
+import { ArrowRight, AudioLines, Captions, ChevronDown, FolderOpen, RefreshCw, Square, X } from "lucide-react";
 import { Progress, observeJob, type PollTimes } from "./Progress";
 import { Results } from "./Results";
 import { RecoveryBar } from "./RecoveryBar";
@@ -65,7 +65,11 @@ export function App(): React.JSX.Element {
   const [jobVideo, setJobVideo] = useState<MediaFileInfo | null>(null);
 
   // Job execution state
-  const [starting, setStarting] = useState<boolean>(false);
+  const [launch, setLaunch] = useState<"new" | "restore" | null>(null);
+  const starting = launch !== null;
+  const [stopping, setStopping] = useState(false);
+  const stopRequested = useRef(false);
+  const stopSequence = useRef(0);
   const [polling, setPolling] = useState<boolean>(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<JobView | null>(null);
@@ -201,7 +205,7 @@ export function App(): React.JSX.Element {
       if (busyRef.current) {
         setNotice({
           kind: "warning",
-          text: "A job is currently running. Wait for it to finish before choosing another video.",
+          text: "Stop generation or wait for it to finish before choosing another video.",
         });
         return;
       }
@@ -273,7 +277,7 @@ export function App(): React.JSX.Element {
     if (isBusy) {
       setNotice({
         kind: "warning",
-        text: "A job is currently running. Wait for it to finish before choosing another video.",
+        text: "Stop generation or wait for it to finish before choosing another video.",
       });
       return;
     }
@@ -299,12 +303,66 @@ export function App(): React.JSX.Element {
     }
   };
 
-  const reconnect = async (item: LastJob, retry: boolean) => {
+  const resetStop = useCallback(() => {
+    ++stopSequence.current;
+    stopRequested.current = false;
+    setStopping(false);
+  }, []);
+
+  const finishStop = useCallback((stopped: JobView) => {
+    ++latestSelection.current;
+    activeJobIdRef.current = null;
+    setPolling(false);
+    setJobId(null);
+    setJob(stopped);
+    setPollFailures(0);
+    setTimes(null);
+    resetStop();
+    setNotice(null);
+  }, [resetStop]);
+
+  const sendStop = async (id: string) => {
+    // A resumed attempt reuses the same job ID. Ignore replies from its old attempt.
+    const sequence = stopSequence.current;
+    try {
+      const stopped = await invoke<JobView>("cancel_subtitle_job", { jobId: id });
+      if (sequence !== stopSequence.current || activeJobIdRef.current !== id) return;
+      if (stopped?.job_id !== id || stopped.status !== "cancelled") {
+        throw new Error("The service did not confirm the stop request.");
+      }
+      finishStop(stopped);
+    } catch (err) {
+      if (sequence !== stopSequence.current || activeJobIdRef.current !== id) return;
+      resetStop();
+      setNotice({ kind: "warning", text: "Couldn't confirm the stop request. " + String(err) });
+    }
+  };
+
+  const stop = () => {
+    if (stopRequested.current || (!polling && launch !== "new")) return;
+    stopRequested.current = true;
+    setStopping(true);
+    // If creation is in flight, handleStart forwards the request once it
+    // knows the new ID. Never stop the last completed or restored job.
+    if (polling && jobId) void sendStop(jobId);
+  };
+
+  const prepareFreshRun = () => {
+    setJob(null);
+    setJobId(null);
+    setJobVideo(null);
+    setElapsedSec(0);
+    setTimes(null);
+    setNotice({ kind: "info", text: "Check your track, languages and settings, then choose Generate subtitles." });
+  };
+
+  const reconnect = async (item: LastJob, retry: boolean, fresh = false) => {
     if (busyRef.current || !health?.api_ready) return;
     busyRef.current = true;
-    ++latestSelection.current;
+    const selection = ++latestSelection.current;
+    let attached = false;
     timerStart.current = Date.now();
-    setStarting(true);
+    setLaunch("restore");
     setNotice(null);
     try {
       const state = await invoke<{job: JobView; media_ok: boolean; problem?: string}>(
@@ -314,12 +372,33 @@ export function App(): React.JSX.Element {
       if (restored.job_id !== item.id) throw new Error("The saved job could not be verified.");
       // Only reattach a matching file. Offline drives must never prevent export.
       let media = offlineMedia(restored);
+      if (isProcessing(restored)) {
+        // A resumed job can already be running while the track scan is in flight.
+        // Start polling immediately so Stop is available throughout that scan.
+        const now = Date.now();
+        const elapsed = elapsedForJob(restored, now);
+        timerStart.current = now - elapsed * 1000;
+        setElapsedSec(elapsed);
+        setTimes(observeJob(null, restored, now));
+        setPollFailures(0);
+        activeJobIdRef.current = item.id;
+        setJobId(item.id);
+        setJob(restored);
+        setJobVideo(state.media_ok && video?.path === item.path ? video : media);
+        setPolling(true);
+        setLaunch(null);
+        attached = true;
+      }
       let report: SubtitleTracks | null = null;
       if (state.media_ok) {
         try {
           media = await invoke<MediaFileInfo>("inspect_media_file", {path: item.path});
           report = await invoke<SubtitleTracks>("inspect_subtitle_tracks", {localPath: item.path});
         } catch { /* Track scanning can fail independently of an existing job. */ }
+      }
+      if (selection !== latestSelection.current) return;
+      if (fresh && !attached && (!media.path || !report)) {
+        throw new Error(state.problem || "Choose the original file again to check its tracks.");
       }
       if (report && media.path) {
         source.restore(media, restored, report);
@@ -334,20 +413,23 @@ export function App(): React.JSX.Element {
       setTargetCode(restored.target_language);
       const language = restored.requested_spoken_language;
       setSpokenCode(language && languages.some(l => l.code === language) ? language : "auto");
-      const now = Date.now();
-      const elapsed = elapsedForJob(restored, now);
-      timerStart.current = now - elapsed * 1000;
-      setElapsedSec(elapsed);
-      setTimes(observeJob(null, restored, now));
+      if (attached) return;
+      if (fresh && restored.status === "cancelled") {
+        prepareFreshRun();
+        return;
+      }
+      if (restored.status === "cancelled") {
+        finishStop(restored);
+        return;
+      }
+      setElapsedSec(elapsedForJob(restored, Date.now()));
+      setTimes(null);
       setPollFailures(0);
-      activeJobIdRef.current = item.id;
-      setJobId(item.id);
       setJob(restored);
-      setPolling(isProcessing(restored));
     } catch (err) {
-      setNotice({ kind: "error", text: String(err) });
+      if (selection === latestSelection.current) setNotice({ kind: "error", text: String(err) });
     } finally {
-      setStarting(false);
+      if (!attached) setLaunch(null);
     }
   };
 
@@ -362,18 +444,26 @@ export function App(): React.JSX.Element {
     ++latestSelection.current;
     busyRef.current = true;
     timerStart.current = Date.now();
-    setStarting(true);
+    resetStop();
+    setLaunch("new");
     setElapsedSec(0);
     let verified: MediaFileInfo;
     try {
       verified = await invoke<MediaFileInfo>("inspect_media_file", { path: video.path });
     } catch (err) {
       busyRef.current = false;
-      setStarting(false);
+      setLaunch(null);
+      resetStop();
       setNotice({ kind: "error", text: String(err) });
       return;
     }
 
+    if (stopRequested.current) {
+      resetStop();
+      setLaunch(null);
+      setNotice({ kind: "info", text: "Generation stopped before processing started." });
+      return;
+    }
     setNotice(null);
     setTimes(null);
     setJobVideo(verified);
@@ -396,10 +486,12 @@ export function App(): React.JSX.Element {
       rememberJob({id: newId, path: verified.path});
       activeJobIdRef.current = newId;
       setJobId(newId);
-      setStarting(false);
+      setLaunch(null);
       setPolling(true);
+      if (stopRequested.current) void sendStop(newId);
     } catch (err) {
-      setStarting(false);
+      resetStop();
+      setLaunch(null);
       setPolling(false);
       const msg = String(err);
 
@@ -421,6 +513,9 @@ export function App(): React.JSX.Element {
         if (cancelled || activeJobIdRef.current !== jobId) return;
 
         if (res.http_status === 404) {
+          resetStop();
+          setJobId(null);
+          activeJobIdRef.current = null;
           dismissJob(jobId);
           notifyJob({ status: "failed" });
           setPolling(false);
@@ -444,13 +539,16 @@ export function App(): React.JSX.Element {
         const received = Date.now();
         setTimes(prev => observeJob(prev, currentJob, received));
 
-        if (currentJob.status === "failed") {
-          notifyJob(currentJob);
-          setPolling(false);
+        if (currentJob.status === "cancelled") {
+          finishStop(currentJob);
           return;
         }
 
-        if (currentJob.status === "done") {
+        if (currentJob.status === "done" || currentJob.status === "failed") {
+          if (stopRequested.current) setNotice(null);
+          resetStop();
+          setJobId(null);
+          activeJobIdRef.current = null;
           notifyJob(currentJob);
           setPolling(false);
           return;
@@ -473,7 +571,7 @@ export function App(): React.JSX.Element {
         window.clearTimeout(timerId);
       }
     };
-  }, [jobId, polling]);
+  }, [jobId, polling, finishStop, resetStop]);
 
   const ready = !status.hint && !disconnected;
   const services = [
@@ -511,9 +609,13 @@ export function App(): React.JSX.Element {
       </div>
     </WindowBar>
     <div className="generator-content">
-    {((!video && !job) || job?.status === "failed") && <RecoveryBar
+    {((!video && !job) || job?.status === "failed" || job?.status === "cancelled") && <RecoveryBar
       ready={!!health?.api_ready && languagesLoaded} busy={isBusy} reconnect={reconnect}
-      failed={job?.status === "failed" ? job : undefined} currentPath={jobVideo?.path}/>}
+      startOver={item => {
+        if (video?.path === item.path) prepareFreshRun();
+        else void reconnect(item, false, true);
+      }}
+      interrupted={job ?? undefined} currentPath={jobVideo?.path}/>}
     {notice && <div className={`notice ${notice.kind}`} role="status">
       <span>{notice.text}</span>
       {!ready && retryAllowed && <button className="app-button" onClick={bootServices}>Retry services</button>}
@@ -574,10 +676,17 @@ export function App(): React.JSX.Element {
         <p id="title-help">{prefs.research
           ? "The AI uses this title or the file name to look up names and terms on Wikipedia and Wikidata."
           : "Online research is off. This title stays with the job."}</p>
-        <button className="app-button primary generate" type="submit"
-          disabled={!canStart}>
-          {source.track ? <Captions/> : <AudioLines/>}{isBusy ? "Generating subtitles…" : "Generate subtitles"}
-        </button>
+        <div className="generate-actions">
+          <button className="app-button primary generate" type="submit" disabled={!canStart}>
+            {source.track ? <Captions/> : <AudioLines/>}
+            {stopping ? "Stopping…" : launch === "restore" ? "Reconnecting…" :
+              isBusy ? "Generating subtitles…" : "Generate subtitles"}
+          </button>
+          {(polling || launch === "new") && <button type="button" className="stop-generation"
+            title="Stop generation" aria-label="Stop generation" disabled={stopping} onClick={stop}>
+            <Square fill="currentColor" aria-hidden="true"/>
+          </button>}
+        </div>
       </form>
     </section>
 

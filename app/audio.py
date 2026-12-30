@@ -17,6 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable, Iterator
 
+from . import cancellation
 
 # A console-free desktop process can otherwise spawn a new window for each
 # FFprobe or FFmpeg call. Passing zero keeps the normal behavior on Linux.
@@ -35,6 +36,19 @@ class AudioStall(AudioError):
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
     try:
+        if cancellation.active():
+            cancellation.check()
+            with subprocess.Popen(
+                cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", creationflags=_MEDIA_FLAGS,
+            ) as proc, cancellation.interruptible(proc.kill):
+                try:
+                    stdout, stderr = proc.communicate(timeout=120)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    raise
+                return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
         return subprocess.run(
             cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
             encoding="utf-8", errors="replace", creationflags=_MEDIA_FLAGS, timeout=120,
@@ -155,6 +169,7 @@ def extract_audio(
 
 def _extract_pcm(media, out_wav, progress, duration, mix):
     """Drain both pipes while watching actual media time, even for an unknown duration."""
+    cancellation.check()
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
         "-i", str(media), "-vn", *mix, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav),
@@ -192,6 +207,7 @@ def _extract_pcm(media, out_wav, progress, duration, mix):
         for reader in readers:
             reader.start()
         while proc.poll() is None:
+            cancellation.check()
             try:
                 proc.wait(timeout=min(0.25, _STALL_SECONDS))
             except subprocess.TimeoutExpired:
@@ -231,6 +247,7 @@ def _levels(wav: wave.Wave_read, win: int, end: int) -> Iterator[float]:
     if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
         raise AudioError("Expected mono 16-bit PCM audio")
     while wav.tell() < end:
+        cancellation.check()
         samples = array.array("h", wav.readframes(min(win, end - wav.tell())))
         if not samples:
             raise AudioError("Truncated WAV data")

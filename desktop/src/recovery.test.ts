@@ -57,12 +57,27 @@ describe("last desktop job", () => {
   });
   it("offers retry solely for verifiable failures on the correct job", () => {
     const render = (failed: JobView) => renderToStaticMarkup(createElement(RecoveryBar, {
-      ready: true, failed, currentPath: item.path, reconnect: vi.fn(),
+      ready: true, interrupted: failed, currentPath: item.path, reconnect: vi.fn(), startOver: vi.fn(),
     }));
     const html = render({...job, error: "Model unavailable"});
     expect(html).toContain("Retry from saved work");
     expect(html).toContain("Model unavailable");
     expect(html).not.toContain("D:\\Movies");
     expect(render({...job,can_retry:false})).not.toContain("Retry from saved work");
+  });
+  it("keeps deliberately stopped jobs idle and offers separate choices", () => {
+    const stopped = {...job, status: "cancelled"};
+    expect(isProcessing(stopped)).toBe(false);
+    const render = (can_retry: boolean) => renderToStaticMarkup(createElement(RecoveryBar, {
+      ready: true, interrupted: {...stopped, can_retry}, currentPath: item.path,
+      reconnect: vi.fn(), startOver: vi.fn(),
+    }));
+    const html = render(true);
+    expect(html).toContain("Stopped at 30%");
+    expect(html).toContain("Resume from saved work");
+    expect(html).toContain("Start over");
+    expect(html).not.toContain("Retry from saved work");
+    expect(render(false)).not.toContain("Resume from saved work");
+    expect(render(false)).toContain("Start over");
   });
 });

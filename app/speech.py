@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import bisect
 import re
-import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Callable, Protocol
 
 import httpx
 
+from . import cancellation
 from .progress import note_retry
 from .audio import AudioError, cut_chunk, plan_chunks, speech_segments, wav_duration
 from .dialogue import speech_regions
@@ -82,7 +82,8 @@ class HttpSpeechClient:
                 note_retry()
             try:
                 with path.open("rb") as fh:
-                    r = httpx.post(
+                    r = cancellation.request(
+                        "POST",
                         f"{self.base_url}/transcribe",
                         files={"audio": (path.name, fh, "audio/wav")},
                         data=data,
@@ -90,13 +91,13 @@ class HttpSpeechClient:
                     )
             except httpx.HTTPError as exc:
                 if not attempt and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-                    time.sleep(1)
+                    cancellation.sleep(1)
                     continue
                 raise SpeechError(f"cannot reach the speech server at {self.base_url}: {exc}") from exc
             if not attempt and r.status_code in (429, 502, 503):
                 wait = getattr(r, "headers", {}).get("retry-after", "1")
                 if wait.isdecimal() and len(wait) <= 2 and int(wait) <= 10:
-                    time.sleep(int(wait))
+                    cancellation.sleep(int(wait))
                     continue
             if r.status_code != 200:
                 raise SpeechError(f"speech server returned {r.status_code}: {r.text[:300]}")
@@ -541,14 +542,18 @@ class HttpSpeechClient:
     def release(self) -> bool:
         """Record whether the speech service acknowledged unloading its model."""
         try:
-            response = httpx.post(f"{self.base_url}/release", timeout=60.0)
+            if cancellation.requested():
+                # Best effort after Stop, even if the model is still loading.
+                response = httpx.post(f"{self.base_url}/release", timeout=1.0)
+            else:
+                response = cancellation.request("POST", f"{self.base_url}/release", timeout=60.0)
             return response.status_code == 200 and response.json().get("released") is True
         except (httpx.HTTPError, ValueError, AttributeError):
             return False
 
     def health(self, timeout: float = 5.0) -> dict[str, Any]:
         try:
-            r = httpx.get(f"{self.base_url}/health", timeout=timeout)
+            r = cancellation.request("GET", f"{self.base_url}/health", timeout=timeout)
             return {"reachable": r.status_code == 200, **(r.json() if r.status_code == 200 else {})}
         except Exception:
             return {"reachable": False}

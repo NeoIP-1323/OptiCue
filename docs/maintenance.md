@@ -1,5 +1,11 @@
 # Operations and recovery
 
+## Stopping jobs
+
+**Stop generation** marks a queued or running job as `cancelled` in SQLite, interrupts its media processes and HTTP requests, and prevents late progress updates from reviving it. OptiCue keeps the original media, job settings and completed checkpoints. A speech model may need to finish loading or complete its current computation before it can stop decoding. An external provider may finish a request it already received.
+
+**Resume from saved work** verifies the original file and any selected track, then requeues the same job. If the previous attempt is still stopping, wait a few seconds and retry. The percentage can stay at its last reading while OptiCue checks saved results. **Start over** lets you correct your settings and generate a separate job. The desktop and browser each remember their most recent job.
+
 ## Installed Windows app
 
 Use **OptiCue-Setup.exe** for installation, repair or removal. The default location is `%LOCALAPPDATA%\Programs\OptiCue`. The paths below are relative to that folder on an installed PC and to the repository root on a development PC. Setup writes a separate diagnostic log to `%LOCALAPPDATA%\OptiCue\Setup\setup.log`. Close OptiCue before rerunning setup. See [Windows maintenance](../installer/README.md#recovery-and-removal).

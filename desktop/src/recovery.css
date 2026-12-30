@@ -27,6 +27,13 @@
   overflow-wrap: anywhere;
 }
 .recovery-bar .app-button { flex: none; color: var(--active); font-size: inherit; }
+.recovery-bar.saved small, .recovery-bar .app-button.start-over { color: var(--muted); }
+.recovery-bar.saved > svg { color: var(--active); }
+@media (max-width: 900px) {
+  .generator .recovery-bar.saved { flex-wrap: wrap; gap: 8px; }
+  .recovery-bar.saved > div { flex-basis: calc(100% - 42px); }
+  .recovery-bar.saved .start-over { margin-left: auto; }
+}
 @media (max-width: 800px) {
   .generator .recovery-bar { gap: 6px; padding-inline: 12px; }
   .recovery-bar > div { grid-template-columns: minmax(0, 1fr); }

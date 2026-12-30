@@ -31,6 +31,7 @@ from .languages import LANGUAGES, chinese_conversion, normalize_requested_spoken
 from .llm import LLMError, OllamaClient, OpenAICompatibleClient
 from .lookup import WikipediaLookup
 from .pipeline import Pipeline, Worker
+from . import cancellation
 from .progress import STAGE_LABELS, plan_stages
 from .speech import HttpSpeechClient, speech_hints
 from .suggestions import SuggestionRequest, suggest_cue
@@ -222,7 +223,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextmanager
     def generation_context(job):
-        with model_lock:
+        while not model_lock.acquire(timeout=0.1):
+            cancellation.check()
+        try:
+            cancellation.check()
             before = getattr(llm, "request_count", 0)
             try:
                 yield
@@ -230,6 +234,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if (job.get("release_models") and isinstance(llm, OllamaClient)
                         and llm.request_count > before):
                     llm.release_owned_model()
+        finally:
+            model_lock.release()
 
     @contextmanager
     def editor_context():
@@ -271,6 +277,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "generation_options": True,
             "job_recovery": True,
+            "job_cancellation": True,
             "audio_preprocessing": True,
             "embedded_subtitles": True,
             "audio_tracks": True,
@@ -466,7 +473,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "percent": job["percent"],
             "failed_stage": job.get("failed_stage"),
             "original_filename": (job.get("original_filename") or "").replace("\\", "/").rsplit("/", 1)[-1],
-            "can_retry": job["status"] == "failed" and bool(job.get("source_signature")),
+            "can_retry": job["status"] in ("failed", "cancelled") and bool(job.get("source_signature")),
             "attempt_at": job.get("attempt_at") or job["created_at"],
             "error": job.get("error"),
             "title": job.get("title"),
@@ -523,14 +530,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return {**result, "problem": str(exc)}
         return {**result, "media_ok": True}
 
+    @app.post("/api/v1/jobs/{job_id}/cancel")
+    def cancel_job(request: Request, job_id: str) -> dict[str, Any]:
+        job = _job_or_404(job_id)
+        if job.get("media_is_local") and not _client_is_localhost(request):
+            raise HTTPException(403, "Only the local desktop can stop this job.")
+        result = pipeline.cancel(job_id, job["attempt_at"])
+        if result is None:
+            raise HTTPException(404, "job not found")
+        if result["status"] != "cancelled":
+            raise HTTPException(409, "Only queued or running jobs can be stopped.")
+        return _job_view(result)
+
     @app.post("/api/v1/jobs/{job_id}/retry", status_code=202)
     def retry_job(request: Request, job_id: str) -> dict[str, Any]:
         """Resume the saved attempt. Never accept replacement media or options here."""
         job = _job_or_404(job_id)
         if job.get("media_is_local") and not _client_is_localhost(request):
             raise HTTPException(403, "Only the local desktop can retry this job.")
-        if job["status"] != "failed":
-            raise HTTPException(409, "Only failed jobs can be retried.")
+        if job["status"] not in ("failed", "cancelled"):
+            raise HTTPException(409, "Only stopped or failed jobs can be resumed.")
         if not job.get("source_signature"):
             raise HTTPException(409, "This old job cannot be verified. Choose the file again.")
         media = Path(job["media_path"])
@@ -544,7 +563,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         if "translating" in json.loads(job["planned_stages"] or "[]"):
             _check_translation_model(settings)
-        queued = db.retry_failed(job_id, job["source_signature"])
+        try:
+            queued = pipeline.retry(job)
+        except TimeoutError as exc:
+            raise HTTPException(409, str(exc)) from exc
         if not queued:
             raise HTTPException(409, "This job has already been retried.")
         if settings.start_worker:

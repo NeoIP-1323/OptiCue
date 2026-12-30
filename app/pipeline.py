@@ -13,6 +13,7 @@ from copy import copy
 from pathlib import Path
 from typing import Any
 
+from . import cancellation
 from .agent import ResearchAgent, relevant_names
 from .titles import title_queries
 from .honorifics import check_honorifics
@@ -106,6 +107,8 @@ class Pipeline:
         self.llm = llm
         self.lookup = lookup
         self.generation_context = lambda job: nullcontext()
+        self._active: dict[str, cancellation.StopSignal] = {}
+        self._active_lock = threading.Condition()
         self._spans = {}
         self._subtitle_track = None
         self._speech_info = {}
@@ -144,6 +147,7 @@ class Pipeline:
 
     # ---------- progress ----------
     def _set_stage(self, job_id: str, stage: str, fraction: float = 0.0, detail: str | None = None) -> None:
+        cancellation.check()
         if stage != "uploaded":
             self._timings.setdefault(stage, time.monotonic())
         job = self.db.get_job(job_id)
@@ -161,12 +165,48 @@ class Pipeline:
         self.db.update_job(job_id, planned_stages=json.dumps(stages))
 
     # ---------- run ----------
-    def run_job(self, job_id: str) -> None:
-        job = self.db.get_job(job_id)
-        if not job or job["status"] == "done":
-            return
-        # Keep job-local model wrappers, spans and timers out of the shared app.
-        copy(self)._run_attempt(job_id, job)
+    def cancel(self, job_id: str, attempt_at: str | None):
+        with self._active_lock:
+            job = self.db.cancel_job(job_id, attempt_at)
+            if job and job["status"] == "cancelled" and job_id in self._active:
+                self._active[job_id].stop()
+            return job
+
+    def retry(self, job):
+        # Stop is visible immediately, but the worker may still be closing a
+        # process or writing its last checkpoint. Do not overlap two attempts.
+        with self._active_lock:
+            if not self._active_lock.wait_for(lambda: job["job_id"] not in self._active, timeout=3):
+                raise TimeoutError("The previous attempt is still stopping. Please try again shortly.")
+            return self.db.retry_job(job)
+
+    def interrupt_for_shutdown(self) -> None:
+        # Preserve the existing recoverable status. This is not the user's Stop action.
+        with self._active_lock:
+            for signal in self._active.values():
+                signal.stop()
+
+    def run_job(self, job_id: str, *, shutdown: threading.Event | None = None) -> None:
+        # Serialize registration with Stop so an item just taken from the queue
+        # cannot start processing after the caller has cancelled it.
+        with self._active_lock:
+            if shutdown is not None and shutdown.is_set():
+                return
+            job = self.db.get_job(job_id)
+            if not job or job["status"] not in ("queued", "running") or job_id in self._active:
+                return
+            signal = self._active[job_id] = cancellation.StopSignal()
+        try:
+            with cancellation.running(signal):
+                # Keep job-local model wrappers, spans and timers out of the shared app.
+                copy(self)._run_attempt(job_id, job)
+        except cancellation.GenerationCancelled:
+            # Stop requires an explicit resume. Shutdown allows automatic recovery.
+            pass
+        finally:
+            with self._active_lock:
+                self._active.pop(job_id)
+                self._active_lock.notify_all()
 
     def _run_attempt(self, job_id, job):
         base_llm = self.llm
@@ -204,8 +244,10 @@ class Pipeline:
                     error=None,
                     failed_stage=None,
                     stage=stage,
-                    percent=0,
-                    stage_detail="Reading embedded subtitles" if embedded else None,
+                    percent=job["percent"],
+                    stage_detail="Restoring saved work" if job["percent"] else (
+                        "Reading embedded subtitles" if embedded else None
+                    ),
                     work_progress=None,
                     research_summary=None,
                     research_status=None,
@@ -307,13 +349,15 @@ class Pipeline:
                 self._finish(job_id, document, research_log, logs, translated)
                 self._recovery.complete()
         except Exception as exc:  # noqa: BLE001 - record the failed stage
+            cancellation.check()
             failed = exc.stage if isinstance(exc, StageError) else stage
             message = str(exc) or exc.__class__.__name__
             if not isinstance(exc, (StageError, AudioError, SpeechError)):
                 message = f"{exc.__class__.__name__}: {message}"
-            self.db.update_job(
+            if not self.db.update_job(
                 job_id, status="failed", failed_stage=failed, error=message[:1000], stage_detail=None
-            )
+            ):
+                return
             self.db.add_monitor(job_id, {"event": "failed", "failed_stage": failed, "error": message[:500]})
             traceback.print_exc()
         finally:
@@ -1261,12 +1305,14 @@ class Pipeline:
         return confirmed
 
     def _finish(self, job_id, document, research_log, checks, translation_made) -> None:
+        cancellation.check()
         job = self.db.get_job(job_id)
         cues = self.db.get_cues(job_id)
         out = self.settings.data_dir / "jobs" / job_id
         out.mkdir(parents=True, exist_ok=True)
         files = verified_exports(cues, translation_made, self._speech_info["duration"])
         for filename, body in files.items():
+            cancellation.check()
             atomic_text(out / filename, body)
         stage_times = list(self._timings.items())
         elapsed = {
@@ -1306,7 +1352,7 @@ class Pipeline:
             "flagged_line_rerun": False,
         }
         atomic_text(out / "monitor.json", json.dumps(quality, ensure_ascii=False, indent=2))
-        self.db.update_job(
+        if not self.db.update_job(
             job_id,
             status="done",
             stage="done",
@@ -1314,7 +1360,8 @@ class Pipeline:
             percent=100.0,
             needs_review=1 if needs_review else 0,
             quality=json.dumps(quality, ensure_ascii=False),
-        )
+        ):
+            raise cancellation.GenerationCancelled()
         self.db.add_monitor(
             job_id,
             {
@@ -1367,7 +1414,10 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
+        self.pipeline.interrupt_for_shutdown()
         self.queue.put("")
+        if self.thread is not None:
+            self.thread.join(timeout=3)
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -1376,4 +1426,4 @@ class Worker:
                 continue
             job = self.db.get_job(job_id)
             if job and job["status"] == "queued":
-                self.pipeline.run_job(job_id)
+                self.pipeline.run_job(job_id, shutdown=self._stop)

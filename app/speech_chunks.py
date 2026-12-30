@@ -13,6 +13,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+from . import cancellation
 from .cues import words_from_text
 
 
@@ -45,6 +46,7 @@ def checkpoint_id(
     digest = hashlib.sha256(json.dumps(configuration, ensure_ascii=False).encode())
     with wav.open("rb") as data:
         for block in iter(lambda: data.read(1024 * 1024), b""):
+            cancellation.check()
             digest.update(block)
     return digest.hexdigest()
 
