@@ -36,7 +36,7 @@ def download(url, destination, sha256, report, cancelled, percent, label):
     for attempt in range(3):
         cancelled()
         offset = part.stat().st_size if part.exists() else 0
-        headers = {"User-Agent": "OptiCue-Setup/2.1"}
+        headers = {"User-Agent": "OptiCue-Setup/2.2"}
         if offset:
             headers["Range"] = f"bytes={offset}-"
         try:

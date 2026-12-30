@@ -1,6 +1,6 @@
 # Windows setup
 
-The Windows release contains a per-user installer for x64 Windows 10 and 11. It uses .NET Framework 4.8 and a standard Windows account. Release builds are currently unsigned. Obtain them from the project’s private release and compare `Get-FileHash .\OptiCue-Setup.exe -Algorithm SHA256` with the published checksum. Follow your organisation’s software policy if Windows blocks the file.
+The Windows release contains a per-user installer for x64 Windows 10 and 11. It uses .NET Framework 4.8 and a standard Windows account. Release builds are currently unsigned. Obtain them from the [GitHub release](https://github.com/NeoIP-1323/OptiCue/releases/latest) and compare `Get-FileHash .\OptiCue-Setup.exe -Algorithm SHA256` with the published checksum. Follow your organisation’s software policy if Windows blocks the file.
 
 ## What the installer does
 
@@ -12,6 +12,8 @@ The Windows release contains a per-user installer for x64 Windows 10 and 11. It 
 - Creates desktop and Start menu shortcuts, registers an entry in Windows Installed apps and only creates a local `.env` if one does not exist.
 
 ## Recovery and removal
+
+To upgrade from 2.1, close all OptiCue windows and run the newly downloaded 2.2.0 installer. Choose **Repair** to update in place. The copy already installed on your PC contains the previous version. If you run the subtitle API separately, restart it with the updated code before opening OptiCue.
 
 Close the app before repair or removal. Use one copy at a time. A development copy and the installed desktop can otherwise connect to the same local services. Reopen the same EXE and use **Repair** to restore the application and dependencies. If you initially skipped AI, tick the checkbox before choosing **Repair**. If setup did not finish, reopen it and choose **Retry**. Check the local log at `%LOCALAPPDATA%\OptiCue\Setup\setup.log` for a failed step. Review it before sharing.
 

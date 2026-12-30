@@ -8,7 +8,9 @@ Generate subtitles from speech or reuse a video’s built-in text track. Transla
 
 ## Install on Windows
 
-1. Download **[OptiCue-Setup.exe](https://github.com/NeoIP-1323/OptiCue/releases/latest/download/OptiCue-Setup.exe)** from the private [Releases page](https://github.com/NeoIP-1323/OptiCue/releases). If you received `OptiCue-Windows.zip`, extract it and open the same file.
+**Updating from 2.1?** Close OptiCue, download the new 2.2.0 installer and choose **Repair**. Keep your existing AI selection. Setup preserves your settings, jobs and exports. See [what changed](CHANGELOG.md).
+
+1. Download **[OptiCue-Setup.exe](https://github.com/NeoIP-1323/OptiCue/releases/latest/download/OptiCue-Setup.exe)** from the [Releases page](https://github.com/NeoIP-1323/OptiCue/releases). If you received `OptiCue-Windows.zip`, extract it and open the same file.
 2. Double-click **OptiCue-Setup.exe** and choose **Install**. Leave **Install local AI** on for transcription and translation. Stay online while setup downloads the components.
 3. Choose **Open OptiCue**. Next time, use the desktop or Start menu shortcut.
 

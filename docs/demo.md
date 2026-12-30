@@ -1,6 +1,6 @@
 # OptiCue demonstration
 
-**Five-minute walkthrough · OptiCue 2.1**
+**Five-minute walkthrough · OptiCue 2.2**
 
 [Presentation brief](OptiCue-demo.pdf) · [Testing report](evaluation.md) · [Architecture slides](architecture/OptiCue-Maps.pptx) · [Interactive maps](architecture/OptiCue-Maps.html)
 
@@ -20,7 +20,7 @@ The problem to demonstrate is how to turn a video into usable subtitles without 
 | 0:00–0:35 | Open [system overview](architecture/OptiCue-Maps.html). | React collects the request. Tauri sends a local file path to FastAPI. The worker records the job in SQLite. A browser uploads its file instead. |
 | 0:35–1:30 | Disable **Background research** and set **AI double-check** to **Off**. Drop the sample and select **Simplified Chinese**. Choose **Traditional Chinese** as the target. | A probe found two selectable text streams. The chosen track already has timestamps. No audio extraction, speech recognition or AI inference is required. |
 | 1:30–2:10 | Generate subtitles. Show the shortened plan and export a translated SRT. | OpenCC converts the Chinese script. Four cues should remain. The last one changes from **车站见。** to **車站見。** at the same time. The source file stays intact. |
-| 2:10–3:10 | On Windows, choose **Preview & Edit**. Select a cue, edit its wording, split it and review the proposed time. Undo the split. | Imported subtitles have cue times. For a transcript with measured word times, the editor can use a matching word boundary. Export ASS for styled captions. The original output remains available. |
+| 2:10–3:10 | On Windows, drop the exported SRT and the sample video together. In **Preview & Edit**, change a line, split it and review the proposed time. Undo the split. | Imported subtitles have cue times. For a transcript with measured word times, the editor can use a matching word boundary. Export ASS for styled captions. The original output remains available. |
 | 3:10–4:05 | Show the processing planner on map 2. Switch to the audio path, turn on preprocessing and compare Off, Focused and Full. | A local recognizer handles speech. The language model translates. Research can supply name evidence. Focused checks flagged lines with context. Full checks every line. Progress uses the selected stages and their estimated cost. |
 | 4:05–5:00 | Show the test table and one limitation from the [report](evaluation.md). | A cue can be perfectly timed and still translate a name incorrectly. Explain why the review queue, retry logic and editor exist. |
 

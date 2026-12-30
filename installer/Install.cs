@@ -17,7 +17,7 @@ using Microsoft.Win32;
 internal sealed class Setup {
     const string Identity="OptiCue.Windows.x64.1";
 #if QA
-    const string Registration=@"Software\OptiCueSetupLab\2.1.0";
+    const string Registration=@"Software\OptiCueSetupLab\2.2.0";
 #else
     const string Registration=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OptiCue";
 #endif
@@ -84,7 +84,7 @@ internal sealed class Setup {
     void Download(string url,string file,string expected,CancellationToken token) {
         if(File.Exists(file) && expected!=null && Digest(file)==expected) return;
         var req=(HttpWebRequest)WebRequest.Create(url);
-        req.UserAgent="OptiCue-Setup/2.1"; req.Timeout=45000;req.ReadWriteTimeout=45000;
+        req.UserAgent="OptiCue-Setup/2.2"; req.Timeout=45000;req.ReadWriteTimeout=45000;
         using(token.Register(req.Abort))
         using(var response=req.GetResponse()) {
             if(response.ResponseUri.Scheme!="https") throw new Exception("The download did not use HTTPS.");
@@ -270,7 +270,7 @@ internal sealed class Setup {
         Shortcuts(false);
         using(var k=Registry.CurrentUser.CreateSubKey(Registration)){
             k.SetValue("DisplayName","OptiCue");k.SetValue("Publisher","OptiCue");
-            k.SetValue("DisplayVersion","2.1.0");k.SetValue("DisplayIcon",At("OptiCue.exe"));
+            k.SetValue("DisplayVersion","2.2.0");k.SetValue("DisplayIcon",At("OptiCue.exe"));
             k.SetValue("InstallLocation",root);k.SetValue("UninstallString",Quote(Manager));
             k.SetValue("NoModify",1,RegistryValueKind.DWord);
         }
