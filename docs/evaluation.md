@@ -29,7 +29,7 @@ A local clone was built on the development PC, with a fresh Python environment f
 | Docker build and smoke test | Passed | Compose validated, the build check returned no warnings and the disposable service processed an upload, exposed word times and returned SRT and VTT. The smoke test uses simulated AI providers. |
 | Interactive architecture planner | Passed | 144 option combinations matched the backend's planned stages and initial weights. |
 
-The Python run emitted warnings, including a deprecation warning related to the test client. Keep checking the pinned dependencies when upgrading. [Reproduction commands](../README.md#developer-checks) and [Docker smoke test](../tests/docker_smoke.py).
+The Python run emitted warnings, including a deprecation warning related to the test client. Keep checking the pinned dependencies when upgrading. [Reproduction commands](development.md#developer-checks) and [Docker smoke test](../tests/docker_smoke.py).
 
 ## Local model evaluation
 

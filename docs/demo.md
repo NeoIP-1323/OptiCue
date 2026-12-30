@@ -8,7 +8,7 @@ The problem to demonstrate is how to turn a video into usable subtitles without 
 
 ## Prepare before presenting
 
-1. Extract `OptiCue-Windows.zip`, open `OptiCue-Setup.exe` and choose **Install** while online. The silent example works with **Install local AI** cleared. For an AI demo leave it selected and complete the downloads in advance. The [Docker web app](../README.md#run-the-web-app-with-docker) is a separate deployment.
+1. Download the [Windows installer](https://github.com/NeoIP-1323/OptiCue/releases/latest/download/OptiCue-Setup.exe), open `OptiCue-Setup.exe` and choose **Install** while online. The silent example works with **Install local AI** cleared. For an AI demo leave it selected and complete the downloads in advance. The [Docker web app](development.md#docker-compose) is a separate deployment.
 2. Use `OptiCue-demo.mp4` beside the installer or in `%LOCALAPPDATA%\Programs\OptiCue\output\demo` after installation. For a source checkout with FFmpeg on PATH, create the same example from the project root with `python -m tools.demo_media`. Python needs only its standard library for this command. The media tool needs the libx264 and mov_text encoders.
 3. For an optional live AI run, prepare a short original recording and verify the services in advance. Keep [the evaluation](evaluation.md) open in case the model computer is unavailable. The bundled example is silent and has two text tracks.
 4. Close unrelated windows. Use a fresh sample job when sharing the screen to keep personal filenames, previous subtitles and local settings private.
@@ -29,7 +29,7 @@ The problem to demonstrate is how to turn a video into usable subtitles without 
 ## Evidence available on request
 
 - In a Git checkout, use `git log --oneline -5`, `git show --stat -1` and `git status --short` to explain version control. The distribution ZIP omits the Git database.
-- The [API table](../README.md#api) covers 15 operations. On the running Docker instance, open [the API documentation](http://127.0.0.1:8001/docs). Show track inspection, job creation, polling and export in that order.
+- The [API reference](api.md) covers the subtitle service. On the running Docker instance, open [the API documentation](http://127.0.0.1:8001/docs). Show track inspection, job creation, polling and export in that order.
 - Use `docker compose ps` to show service health. The [disposable smoke test](../tests/docker_smoke.py) checks container startup, uploading, processing, timestamps and downloads with simulated models.
 - Explain the distinction between reconnecting to a running job and retrying a failed job. Reconnecting keeps polling the existing job. A retry checks that the input is unchanged before reusing valid checkpoints.
 

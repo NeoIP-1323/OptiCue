@@ -46,7 +46,7 @@ For a new search, the model proposes a title from the title field or filename. T
 
 The app can reuse recent research for the same work and language pair. It rechecks older spellings against fresh evidence. A shared series title alone cannot establish that two films use the same names.
 
-For Japanese dialogue translated into Chinese, the app compares pronunciations with linked cast credits and dialogue. It keeps a given name short when only that name was spoken. When a business name contains a verified brand, the model can keep the brand and translate the business type into Chinese.
+For [Japanese dialogue translated into Chinese](japanese.md), the app compares pronunciations with linked cast credits and dialogue. It keeps a given name short when only that name was spoken. When a business name contains a verified brand, the model can keep the brand and translate the business type into Chinese.
 
 **Forms of address.** Japanese さん expresses respect without specifying gender. The app checks the Chinese title separately from the name, even when AI review is off. It uses evidence about the character. If the evidence is missing or conflicting, it favors a neutral address and flags uncertain cases.
 
@@ -89,4 +89,4 @@ On startup an interrupted running job re-enters the single worker queue. A job s
 | `CHECK_CONTEXT_SIZE` | 2 | Nearby lines supplied as context |
 | `MAX_AGENT_TOOL_CALLS` | 6 | Research action budget, separate from name verification |
 
-Run the suites in the [project guide](../README.md). The synthetic 90-minute test exercises scheduling and timing. It does not measure real 90-minute model performance. Use a separate data directory for live quality comparisons. Record model identifiers, review settings, whether evidence was reused, per-stage time, and any lines a human would correct. Compare directly against the audio and include independent clips before claiming an accuracy improvement.
+Run the suites in the [developer checks](development.md#developer-checks). The synthetic 90-minute test exercises scheduling and timing. It does not measure real 90-minute model performance. Use a separate data directory for live quality comparisons. Record model identifiers, review settings, whether evidence was reused, per-stage time, and any lines a human would correct. Compare directly against the audio and include independent clips before claiming an accuracy improvement.

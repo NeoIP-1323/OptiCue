@@ -21,7 +21,7 @@ To remove the program, open setup again, select **Uninstall** and confirm. The s
 
 ## Build from source
 
-Use Windows x64, PowerShell, the .NET Framework compiler and the [desktop build prerequisites](../README.md#windows-desktop). Python 3.13 and FFmpeg with libx264 and mov_text must be on PATH for the bundled demo. From the project root run
+Use Windows x64, PowerShell, the .NET Framework compiler and the [desktop build prerequisites](../docs/development.md#windows-desktop). Python 3.13 and FFmpeg with libx264 and mov_text must be on PATH for the bundled demo. From the project root run
 
 ```powershell
 powershell.exe -NoProfile -File .\installer\build.ps1

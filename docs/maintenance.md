@@ -47,7 +47,7 @@ The editor keeps valid suggestions while the service retries unresolved lines in
 
 ## Speech environments
 
-The desktop uses the Cohere speech server on port 8101 by default. The alternative Qwen server uses port 8100. Install each provider in its own Python environment because their Transformers dependencies differ. Follow the [speech setup instructions](../README.md#cohere-on-a-fresh-machine) and test a short recording before changing an existing installation.
+The desktop uses the Cohere speech server on port 8101 by default. The alternative Qwen server uses port 8100. Install each provider in its own Python environment because their Transformers dependencies differ. Follow the [speech setup instructions](development.md#cohere-speech-recognition) and test a short recording before changing an existing installation.
 
 ## Cleanup review
 
@@ -62,4 +62,4 @@ The container uses Python 3.13 with FFmpeg to match the API environment and enab
 
 The named volume key remains `subtitle-data`. Keep using the same Compose project name for an existing deployment. Before upgrading a shared installation, stop the old worker and back up that volume. At startup the Compose entrypoint checks for a legacy root-owned `/data`. It adjusts ownership of recognized writable database and job files, title JSON and application directories, then runs the API as UID/GID 10001. Uploaded media and source-path files remain in place. The volume root marks completion. The normal startup path skips that directory walk. The desktop's Windows `data/` is never mounted by this Compose file.
 
-Use `docker compose config --quiet` for validation without printing resolved environment values. A web upload needs a speech endpoint reachable from Docker and a configured language model. When using Cohere on the PC with an older Qwen configuration, set `DOCKER_SPEECH_URL=http://host.docker.internal:8101` for Compose. See the [run instructions](../README.md#run-the-web-app-with-docker).
+Use `docker compose config --quiet` for validation without printing resolved environment values. Audio transcription needs a speech service reachable from Docker. Translation and AI review need a language model. When using Cohere on the PC with an older Qwen configuration, set `DOCKER_SPEECH_URL=http://host.docker.internal:8101` for Compose. See the [run instructions](development.md#docker-compose).
