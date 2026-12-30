@@ -3,12 +3,23 @@ import os
 import subprocess
 import sys
 import time
+import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
 import launcher
-from app import audio
+from app import audio, process_logs
+
+
+@pytest.fixture
+def service_job(monkeypatch):
+    """Do not share names or handles with the desktop running on the test PC."""
+    name = rf"Local\OptiCue.Tests.{uuid.uuid4()}"
+    monkeypatch.setattr(process_logs, "SERVICE_JOB", name)
+    with process_logs.service_lease(name):
+        yield name
 
 
 def wait_for_log(path, marker):
@@ -28,7 +39,7 @@ def wait_for_log(path, marker):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows console behavior")
-def test_service_logs_without_visible_console(tmp_path, monkeypatch):
+def test_service_logs_without_visible_console(tmp_path, monkeypatch, service_job):
     monkeypatch.setattr(launcher, "PROJECT", tmp_path)
     python = Path(sys.executable).with_name("python.exe")
     preferred = launcher.service_python(python)
@@ -52,7 +63,7 @@ print('stderr works', file=sys.stderr)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows console behavior")
-def test_reader_outlives_launcher_and_rolls_during_service(tmp_path):
+def test_reader_outlives_launcher_and_rolls_while_desktop_owns_job(tmp_path, service_job):
     log = tmp_path / "logs" / "speech.log"
     # The inherited pipe carries both output streams past launcher exit.
     producer = """
@@ -73,10 +84,12 @@ import sys
 from pathlib import Path
 import launcher
 launcher.PROJECT = Path(sys.argv[1])
+launcher.process_logs.SERVICE_JOB = sys.argv[3]
 launcher.start_hidden([sys.executable, '-c', sys.argv[2]], launcher.PROJECT, None, 'speech.log')
 """
-    subprocess.run([sys.executable, "-c", setup, str(tmp_path), producer],
-                   cwd=Path(launcher.__file__).resolve().parent, check=True, timeout=10)
+    subprocess.run([sys._base_executable, "-c", setup, str(tmp_path), producer, service_job],
+                   cwd=Path(launcher.__file__).resolve().parent, check=True, timeout=10,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
     log.parent.mkdir(exist_ok=True)
     log.write_bytes(b"a" * (5 * 1024 * 1024))
     (tmp_path / "continue").touch()
@@ -121,21 +134,72 @@ def test_media_tools_stay_hidden_and_report_progress(sample_video, tmp_path, mon
     assert calls == [(tool, flags, subprocess.DEVNULL) for tool in ("ffprobe", "ffmpeg", "ffmpeg")]
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows legacy UI")
-def test_shutdown_leaves_tray_server_and_checks_only_requested_pids(monkeypatch):
-    import desktop_app
+@pytest.mark.skipif(os.name != "nt", reason="Windows service ownership")
+def test_closed_desktop_cannot_start_a_late_service(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "PROJECT", tmp_path)
+    monkeypatch.setattr(process_logs, "SERVICE_JOB", rf"Local\OptiCue.Missing.{uuid.uuid4()}")
+    probe = "from pathlib import Path; Path('should-not-run').touch()"
+    child = launcher.start_hidden([sys.executable, "-c", probe], tmp_path, None, "probe.log")
+    assert child.wait(timeout=10) != 0
+    assert not (tmp_path / "should-not-run").exists()
+    assert "startup failed" in (tmp_path / "logs/probe.log").read_text()
 
-    listeners = iter([{11434: {11}, 8000: {15}}, {11434: {11}, 8000: {18}}])
-    monkeypatch.setattr(desktop_app, "_listening_pids", lambda: next(listeners))
-    monkeypatch.setattr(desktop_app, "_process_table", lambda: {
-        10: (1, "Ollama App.exe", ""),
-        11: (10, "ollama.exe", "ollama.exe serve"),
-        15: (1, "pythonw.exe", "pythonw.exe -m uvicorn app.main:app"),
-    })
-    calls = []
-    monkeypatch.setattr(desktop_app, "_run_hidden", calls.append)
-    monkeypatch.setattr(desktop_app, "_close_log", lambda message: None)
-    notes = desktop_app.stop_required_services()
-    assert calls == [["taskkill", "/PID", "15", "/T", "/F"]]
-    assert any("tray app" in note for note in notes)
-    assert any("Stopped" in note and "pid 15" in note for note in notes)
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows service ownership")
+@pytest.mark.parametrize("forced,shared", [(False, True), (True, True), (True, False), (False, False)])
+def test_last_desktop_stops_only_owned_service_trees(tmp_path, forced, shared):
+    import _winapi
+
+    name = rf"Local\OptiCue.Tests.{uuid.uuid4()}"
+    # Use only short-lived dummy processes. The reader launches a service
+    # which then spawns a child, like a local API starting FFmpeg.
+    worker = """
+import os, sys, subprocess, time
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)'],
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+print('started', os.getpid(), child.pid, flush=True)
+time.sleep(25)
+"""
+    owner = """
+import launcher, sys, time
+from pathlib import Path
+launcher.PROJECT = root = Path(sys.argv[1])
+launcher.process_logs.SERVICE_JOB = sys.argv[2]
+with launcher.process_logs.service_lease(sys.argv[2]):
+    for i in range(2):
+        proc = launcher.start_hidden([sys.argv[3], '-c', sys.argv[4]], root, None, f'probe{i}.log')
+        (root / f'reader{i}').write_text(str(proc.pid))
+    for i in range(400):
+        if (root / 'close').exists():
+            break
+        time.sleep(.05)
+"""
+    external = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(25)"],
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+    app = subprocess.Popen([sys._base_executable, "-c", owner, str(tmp_path), name, sys.executable, worker],
+                           cwd=Path(launcher.__file__).resolve().parent, creationflags=subprocess.CREATE_NO_WINDOW)
+    handles = []
+    try:
+        for i in range(2):
+            msg = wait_for_log(tmp_path / f"logs/probe{i}.log", "started")
+            pids = [(tmp_path / f"reader{i}").read_text(), *msg.split("started ")[1].split()]
+            assert len(pids) == 3
+            handles.extend(_winapi.OpenProcess(0x00100000, False, int(pid)) for pid in pids)
+        with process_logs.service_lease(name) if shared else nullcontext():
+            if forced:
+                app.kill()
+            else:
+                (tmp_path / "close").touch()
+            app.wait(timeout=5)
+            # The other desktop still has a lease, so all processes remain alive.
+            if shared:
+                assert all(_winapi.WaitForSingleObject(h, 50) == _winapi.WAIT_TIMEOUT for h in handles)
+        assert all(_winapi.WaitForSingleObject(h, 3000) == _winapi.WAIT_OBJECT_0 for h in handles)
+        assert external.poll() is None
+    finally:
+        for handle in handles:
+            _winapi.CloseHandle(handle)
+        for proc in (app, external):
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)

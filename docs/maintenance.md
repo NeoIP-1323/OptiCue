@@ -1,10 +1,12 @@
 # Operations and recovery
 
-## Stopping jobs
+## Stopping jobs and closing the desktop
 
 **Stop generation** marks a queued or running job as `cancelled` in SQLite, interrupts its media processes and HTTP requests, and prevents late progress updates from reviving it. OptiCue keeps the original media, job settings and completed checkpoints. A speech model may need to finish loading or complete its current computation before it can stop decoding. An external provider may finish a request it already received.
 
 **Resume from saved work** verifies the original file and any selected track, then requeues the same job. If the previous attempt is still stopping, wait a few seconds and retry. The percentage can stay at its last reading while OptiCue checks saved results. **Start over** lets you correct your settings and generate a separate job. The desktop and browser each remember their most recent job.
+
+Windows groups services launched by OptiCue and their child processes in a shared Job Object. Closing or force-ending the last desktop instance releases the group, including its log readers. Services started independently, Docker containers and processes left by older versions stay outside this group. Closing the desktop during processing can leave an interrupted job for automatic recovery. Use **Stop generation** first if you want the job to wait for your decision.
 
 ## Installed Windows app
 

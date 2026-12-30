@@ -13,7 +13,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use services::{
-    current_health, ensure_all_services, find_project_root, stop_services_if_last_window,
+    current_health, ensure_all_services, find_project_root, release_services,
     ServiceHealth,
 };
 
@@ -758,14 +758,13 @@ pub fn run() {
                 let _ = window.emit("app-closing", true);
                 let root = state.project_root.clone();
                 let win = window.clone();
-                let own_pid = std::process::id();
                 std::thread::spawn(move || {
                     for (label, editor) in win.webview_windows() {
                         if label.starts_with(preview::PREFIX) {
                             let _ = editor.destroy();
                         }
                     }
-                    let _ = stop_services_if_last_window(&root, own_pid);
+                    release_services(&root);
                     let _ = win.destroy();
                 });
             }

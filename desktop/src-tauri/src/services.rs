@@ -1,22 +1,24 @@
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, SYSTEMTIME};
+use windows_sys::Win32::System::JobObjects::{
+    CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, ReleaseMutex, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindow, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
 };
 
 // Combining DETACHED_PROCESS with CREATE_NO_WINDOW makes Windows ignore the latter.
@@ -24,6 +26,10 @@ const START_FLAGS: u32 = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
 
 pub(crate) const APP_TITLE: &str = "OptiCue";
 const MUTEX_NAME: &str = "Local\\ITP4258_OptiCue_Launcher";
+// Matches app/process_logs.py. All desktop instances sharing the local ports
+// hold a non-inheritable lease. Existing, independently launched servers never join.
+const SERVICE_JOB: &str = r"Local\OptiCue.Services.v1";
+static SERVICE_LEASE: Mutex<Option<OwnedHandle>> = Mutex::new(None);
 const OLLAMA_MODEL: &str = "gemma4:12b";
 const SPEECH_URL: &str = "http://127.0.0.1:8101";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
@@ -192,6 +198,10 @@ fn append_log(project_root: &Path, message: &str) {
 
 pub fn init_logging(root: &Path) {
     append_log(root, "Desktop started.");
+    match open_service_job(SERVICE_JOB) {
+        Ok(lease) => *SERVICE_LEASE.lock().unwrap() = Some(lease),
+        Err(error) => append_log(root, &format!("Could not set up service cleanup: {error}")),
+    }
     let root = root.to_owned();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -203,6 +213,36 @@ pub fn init_logging(root: &Path) {
         let _ = write_record(&root, "desktop.crash.log", &message);
         previous(info);
     }));
+}
+
+fn open_service_job(name: &str) -> io::Result<OwnedHandle> {
+    let wide: Vec<_> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), wide.as_ptr());
+        if job.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let lease = OwnedHandle::from_raw_handle(job);
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        ) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(lease)
+    }
+}
+
+pub fn release_services(root: &Path) {
+    // No startup mutex, port scan or taskkill. Windows also releases this
+    // handle on a forced process exit, including during service startup.
+    if SERVICE_LEASE.lock().unwrap().take().is_some() {
+        append_log(root, "Close: released service lease. Last owner stops the managed processes.");
+    }
 }
 
 struct LauncherMutexGuard {
@@ -376,37 +416,53 @@ fn start_hidden(
     extra_env: Option<&HashMap<String, String>>,
     log_file: &Path,
 ) -> Result<Child, String> {
-    // The logger must survive this window if another window still uses the
-    // service. Only the service owns writers after spawn; EOF stops the reader.
+    if SERVICE_LEASE.lock().unwrap().is_none() {
+        return Err("Windows service cleanup is unavailable. Restart OptiCue and retry.".into());
+    }
+    spawn_service(SERVICE_JOB, program, args, cwd, extra_env, log_file)
+}
+
+// A venv launcher can place its interpreter in a private Windows job. Use its
+// base interpreter for the stdlib-only reader so all readers can join the same
+// desktop job. The service itself still uses the exact requested environment.
+fn log_python(cwd: &Path) -> io::Result<PathBuf> {
+    let config = fs::read_to_string(cwd.join(".venv/pyvenv.cfg"))?;
+    let home = config.lines().filter_map(|s| s.split_once('='))
+        .find(|(k, _)| k.trim() == "home")
+        .map(|(_, v)| PathBuf::from(v.trim().trim_matches('"')))
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing Python home in pyvenv.cfg"))?;
+    Ok(service_python(home.join("python.exe")))
+}
+
+fn spawn_service(
+    job: &str,
+    program: &Path,
+    args: &[&str],
+    cwd: &Path,
+    extra_env: Option<&HashMap<String, String>>,
+    log_file: &Path,
+) -> Result<Child, String> {
     let sink = cwd.join("app").join("process_logs.py");
     if !sink.is_file() {
         return Err("Missing app/process_logs.py in the subtitle project.".into());
     }
-    let python = service_python(cwd.join(".venv").join("Scripts").join("python.exe"));
-    let (input, out) = io::pipe().map_err(|e| format!("Could not create service log pipe: {e}"))?;
-    let err = out
-        .try_clone()
-        .map_err(|e| format!("Could not clone log handle: {}", e))?;
-    Command::new(&python)
-        .args(["-I", "-S", "-u"])
+    let python = log_python(cwd).map_err(|e| format!("Could not find the base Python interpreter: {e}"))?;
+    // The reader attaches itself before launching the actual service. Starting
+    // a worker first and assigning its PID later can miss fast-spawning children.
+    let mut cmd = Command::new(python);
+    cmd.args(["-I", "-S", "-u"])
         .arg(sink)
         .arg(log_file)
-        .current_dir(cwd)
-        .stdin(input)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(START_FLAGS)
-        .spawn()
-        .map_err(|e| format!("Could not start service logging with {}: {e}", python.display()))?;
-
-    let mut cmd = Command::new(program);
-    cmd.args(args)
+        .arg(job)
+        .arg(program)
+        .args(args)
         .current_dir(cwd)
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUNBUFFERED", "1")
         .stdin(Stdio::null())
-        .stdout(Stdio::from(out))
-        .stderr(Stdio::from(err))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .creation_flags(START_FLAGS);
 
     if let Some(envs) = extra_env {
@@ -478,10 +534,8 @@ where
         if !wait_until(ollama_ready, Some(&mut child), 60, project_root, "Ollama") {
             return Err("Ollama background server did not start on port 11434.\nSee logs/launcher.log and logs/ollama.log.".to_string());
         }
-        if let Some(identity) = process_identity(child.id()) {
-            let _ = fs::write(project_root.join("logs/ollama.owner"), identity);
-        }
         append_log(project_root, "Ollama background server is ready.");
+        // Keep-alive requests are permitted only while our server supervisor lives.
         Ok(Some(child.id()))
     }
 }
@@ -613,348 +667,6 @@ where
     Ok(current_health(project_root))
 }
 
-// ---------------- Shutdown / Process Inspection ----------------
-
-fn run_hidden_capture(program: &str, args: &[&str]) -> String {
-    let Ok(output) = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
-        return String::new();
-    };
-    String::from_utf8_lossy(&output.stdout).to_string()
-}
-
-#[derive(Debug, Clone)]
-struct ProcInfo {
-    parent_pid: u32,
-    name: String,
-    cmd: String,
-}
-
-fn process_table() -> HashMap<u32, ProcInfo> {
-    let text = run_hidden_capture(
-        "powershell",
-        &[
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
-        ],
-    );
-
-    let mut table = HashMap::new();
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return table;
-    }
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
-        return table;
-    };
-    let rows: Vec<&serde_json::Value> = match &val {
-        serde_json::Value::Array(arr) => arr.iter().collect(),
-        obj @ serde_json::Value::Object(_) => vec![obj],
-        _ => Vec::new(),
-    };
-    for row in rows {
-        let Some(pid) = row.get("ProcessId").and_then(|v| v.as_u64()) else {
-            continue;
-        };
-        let parent_pid = row
-            .get("ParentProcessId")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-        let name = row
-            .get("Name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let cmd = row
-            .get("CommandLine")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        table.insert(
-            pid as u32,
-            ProcInfo {
-                parent_pid,
-                name,
-                cmd,
-            },
-        );
-    }
-    table
-}
-
-struct EnumCtx {
-    own_pid: u32,
-    found_pids: Vec<u32>,
-}
-
-unsafe extern "system" fn enum_windows_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let ctx = &mut *(lparam as *mut EnumCtx);
-    if IsWindowVisible(hwnd) == 0 {
-        return 1;
-    }
-    let len = GetWindowTextLengthW(hwnd);
-    if len <= 0 {
-        return 1;
-    }
-    let mut title_buf = vec![0u16; (len as usize) + 1];
-    let copied = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), len + 1);
-    if copied <= 0 {
-        return 1;
-    }
-    let title = String::from_utf16_lossy(&title_buf[..copied as usize]);
-    if title != APP_TITLE {
-        return 1;
-    }
-    let mut pid: u32 = 0;
-    GetWindowThreadProcessId(hwnd, &mut pid);
-    if pid == 0 || pid == ctx.own_pid {
-        return 1;
-    }
-    let mut cls_buf = [0u16; 128];
-    let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), 128);
-    let cls = if cls_len > 0 {
-        String::from_utf16_lossy(&cls_buf[..cls_len as usize])
-    } else {
-        String::new()
-    };
-    let unowned = GetWindow(hwnd, GW_OWNER).is_null();
-    // Match legacy Tkinter app windows ("TkTopLevel") and Tauri top-level windows ("WRY_WEBVIEW" / "TaoWindowClass")
-    let is_app_window = cls == "TkTopLevel"
-        || (unowned
-            && (cls.contains("Tao")
-                || cls.contains("WRY")
-                || cls.contains("Tauri")));
-    if is_app_window && !ctx.found_pids.contains(&pid) {
-        ctx.found_pids.push(pid);
-    }
-    1
-}
-
-pub fn other_app_windows(own_pid: u32) -> Vec<u32> {
-    let mut ctx = EnumCtx {
-        own_pid,
-        found_pids: Vec::new(),
-    };
-    unsafe {
-        EnumWindows(Some(enum_windows_cb), (&mut ctx as *mut EnumCtx) as LPARAM);
-    }
-    ctx.found_pids
-}
-
-fn listening_pids(ports: &[u16]) -> HashMap<u16, HashSet<u32>> {
-    let mut result: HashMap<u16, HashSet<u32>> =
-        ports.iter().copied().map(|p| (p, HashSet::new())).collect();
-    let out = run_hidden_capture("netstat", &["-ano", "-p", "TCP"]);
-    for line in out.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 5
-            || !parts[0].eq_ignore_ascii_case("TCP")
-            || !parts[3].eq_ignore_ascii_case("LISTENING")
-        {
-            continue;
-        }
-        let Some((_, port_str)) = parts[1].rsplit_once(':') else {
-            continue;
-        };
-        let (Ok(port), Ok(pid)) = (port_str.parse::<u16>(), parts[4].parse::<u32>()) else {
-            continue;
-        };
-        if pid > 0 {
-            if let Some(set) = result.get_mut(&port) {
-                set.insert(pid);
-            }
-        }
-    }
-    result
-}
-
-fn matches_cmd(cmd: &str, need: &[&str], deny: &[&str]) -> bool {
-    let low = cmd.to_ascii_lowercase();
-    need.iter().all(|w| low.contains(&w.to_ascii_lowercase()))
-        && !deny.iter().any(|w| low.contains(&w.to_ascii_lowercase()))
-}
-
-fn tray_managed_ollama(pid: u32, table: &HashMap<u32, ProcInfo>) -> bool {
-    // The tray application's child is named ollama.exe just like a standalone
-    // server. Killing it causes an immediate restart and a misleading stop log.
-    table.get(&pid)
-        .and_then(|child| table.get(&child.parent_pid))
-        .is_some_and(|parent| parent.name.eq_ignore_ascii_case("ollama app.exe"))
-}
-
-// Multiple desktop windows can share a server. Only the last window shuts it
-// down, and only if both the PID and process start time still match.
-fn process_identity(pid: u32) -> Option<String> {
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return None;
-        }
-        let mut creation: FILETIME = std::mem::zeroed();
-        let (mut exit, mut kernel, mut user) = (creation, creation, creation);
-        let ok = GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user);
-        CloseHandle(handle);
-        (ok != 0).then(|| format!("{pid}-{}-{}", creation.dwHighDateTime, creation.dwLowDateTime))
-    }
-}
-
-fn owns_ollama(root: &Path, pid: u32) -> bool {
-    process_identity(pid).is_some_and(|id| {
-        fs::read_to_string(root.join("logs/ollama.owner")).is_ok_and(|saved| saved == id)
-    })
-}
-
-fn tree_root(pid: u32, table: &HashMap<u32, ProcInfo>) -> u32 {
-    let mut current = pid;
-    for _ in 0..5 {
-        let Some(cur_info) = table.get(&current) else {
-            break;
-        };
-        let parent = cur_info.parent_pid;
-        if parent != 0 {
-            if let Some(par_info) = table.get(&parent) {
-                if !par_info.cmd.is_empty() && par_info.cmd == cur_info.cmd {
-                    current = parent;
-                    continue;
-                }
-                let par_name = par_info.name.to_ascii_lowercase();
-                let cur_name = cur_info.name.to_ascii_lowercase();
-                if (par_name == "python.exe" || par_name == "pythonw.exe") && par_name == cur_name {
-                    // Venv python launcher stub spawning base interpreter
-                    if par_info
-                        .cmd
-                        .to_ascii_lowercase()
-                        .contains("speech_server.cohere_server")
-                        || par_info.cmd.to_ascii_lowercase().contains("app.main:app")
-                    {
-                        current = parent;
-                        continue;
-                    }
-                }
-            }
-        }
-        break;
-    }
-    current
-}
-
-pub fn stop_required_services(project_root: &Path) -> Vec<String> {
-    let specs: &[(u16, &str, &[&str], &[&str])] = &[
-        (8000, "subtitle service", &["uvicorn", "app.main:app"], &[]),
-        (
-            8101,
-            "Cohere speech server",
-            &["speech_server.cohere_server"],
-            &[],
-        ),
-        (
-            11434,
-            "Ollama background server",
-            &["ollama.exe", "serve"],
-            &["ollama app.exe"],
-        ),
-    ];
-    let ports: Vec<u16> = specs.iter().map(|s| s.0).collect();
-    let listening = listening_pids(&ports);
-    let table = process_table();
-    let mut notes = Vec::new();
-    let mut requested = Vec::new();
-
-    for (port, label, need, deny) in specs {
-        let Some(pids) = listening.get(port) else {
-            continue;
-        };
-        if pids.is_empty() {
-            notes.push(format!("{} on {} was not running.", label, port));
-            continue;
-        }
-        let mut sorted_pids: Vec<u32> = pids.iter().copied().collect();
-        sorted_pids.sort_unstable();
-        for pid in sorted_pids {
-            if *port == 11434 && tray_managed_ollama(pid, &table) {
-                notes.push("Ollama is managed by its tray app. Left it running.".to_string());
-                continue;
-            }
-            if *port == 11434 && !owns_ollama(project_root, pid) {
-                notes.push("Ollama was started independently. Left it running.".to_string());
-                continue;
-            }
-            let cmd = table.get(&pid).map(|p| p.cmd.as_str()).unwrap_or("");
-            if !matches_cmd(cmd, need, deny) {
-                notes.push(format!(
-                    "Port {} is held by another program (pid {}); left running.",
-                    port, pid
-                ));
-                continue;
-            }
-            let root = tree_root(pid, &table);
-            let root_str = root.to_string();
-            let _ = run_hidden_capture("taskkill", &["/PID", &root_str, "/T", "/F"]);
-            requested.push((*port, *label, pid));
-        }
-    }
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !requested.is_empty() {
-        let left = listening_pids(&ports);
-        requested.retain(|(port, label, pid)| {
-            if !left.get(port).is_some_and(|pids| pids.contains(pid)) {
-                notes.push(format!("Stopped {label} on {port} (pid {pid})."));
-                if *port == 11434 {
-                    let _ = fs::remove_file(project_root.join("logs/ollama.owner"));
-                }
-            } else if Instant::now() >= deadline {
-                notes.push(format!("{label} on {port} (pid {pid}) is still listening."));
-            } else {
-                return true;
-            }
-            false
-        });
-        if requested.is_empty() { break; }
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    for note in &notes {
-        append_log(project_root, &format!("Close: {}", note));
-    }
-    notes
-}
-
-pub fn stop_services_if_last_window(project_root: &Path, own_pid: u32) -> bool {
-    let _guard = LauncherMutexGuard::acquire(180_000);
-    let others = other_app_windows(own_pid);
-    if !others.is_empty() {
-        let list = others
-            .iter()
-            .map(|p| p.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        append_log(
-            project_root,
-            &format!(
-                "Close: another OptiCue window is open (pid {}); services kept running.",
-                list
-            ),
-        );
-        return false;
-    }
-    append_log(
-        project_root,
-        "Close: last OptiCue window closed; stopping required services.",
-    );
-    stop_required_services(project_root);
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1022,30 +734,6 @@ mod tests {
     }
 
     #[test]
-    fn server_ownership_requires_a_matching_process_start() {
-        let pid = std::process::id();
-        let base = std::env::temp_dir().join(format!("server-owner-{pid}"));
-        fs::create_dir_all(base.join("logs")).unwrap();
-        let file = base.join("logs/ollama.owner");
-        fs::write(&file, format!("{pid}-0-0")).unwrap();
-        assert!(!owns_ollama(&base, pid));
-        fs::write(&file, process_identity(pid).unwrap()).unwrap();
-        assert!(owns_ollama(&base, pid));
-        fs::remove_file(file).unwrap();
-        fs::remove_dir(base.join("logs")).unwrap();
-        fs::remove_dir(base).unwrap();
-    }
-
-    #[test]
-    fn detects_a_tray_managed_ollama_server_by_its_parent() {
-        let mut table = HashMap::new();
-        table.insert(15, ProcInfo { parent_pid: 9, name: "ollama.exe".into(), cmd: "ollama.exe serve".into() });
-        assert!(!tray_managed_ollama(15, &table));
-        table.insert(9, ProcInfo { parent_pid: 1, name: "Ollama App.exe".into(), cmd: String::new() });
-        assert!(tray_managed_ollama(15, &table));
-    }
-
-    #[test]
     fn launcher_rotates_before_overflow_and_recovers_interrupted_rename() {
         let root = std::env::temp_dir().join(format!("itp4258-native-log-{}", std::process::id()));
         let logs = root.join("logs");
@@ -1071,6 +759,45 @@ mod tests {
     }
 
     #[test]
+    fn last_desktop_lease_stops_only_managed_children() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let python = root.join(".venv/Scripts/python.exe");
+        if !python.is_file() {
+            return;
+        }
+        let name = format!(r"Local\OptiCue.Test.Services.{}", std::process::id());
+        let first = open_service_job(&name).unwrap();
+        let second = open_service_job(&name).unwrap();
+        let folder = std::env::temp_dir().join(format!("opticue-job-{}", std::process::id()));
+        let log = folder.join("probe.log");
+        let mut managed = spawn_service(
+            &name,
+            &service_python(python),
+            &["-S", "-c", "import time; print('ready', flush=True); time.sleep(20)"],
+            &root,
+            None,
+            &log,
+        ).unwrap();
+        let until = Instant::now() + Duration::from_secs(8);
+        while !fs::read_to_string(&log).unwrap_or_default().contains("ready") {
+            assert!(managed.try_wait().unwrap().is_none(), "{:?}", fs::read_to_string(&log));
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        drop(first);
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(managed.try_wait().unwrap().is_none());
+        drop(second);
+        let until = Instant::now() + Duration::from_secs(5);
+        while managed.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        fs::remove_file(log).unwrap();
+        fs::remove_dir(folder).unwrap();
+    }
+
+    #[test]
     fn hidden_service_keeps_logs_without_a_visible_console() {
         // Run a short probe through the same venv shim and redirection as the API.
         // Neither a server nor a GPU model is started.
@@ -1088,7 +815,10 @@ assert not ctypes.windll.user32.IsWindowVisible(hwnd)
 print('stdout works · 測試')
 print('Authorization: Bearer never-store-this')
 print('stderr works', file=sys.stderr)"#;
-        let mut child = start_hidden(
+        let name = format!(r"Local\OptiCue.Test.Log.{}", std::process::id());
+        let _lease = open_service_job(&name).unwrap();
+        let mut child = spawn_service(
+            &name,
             &service_python(python),
             // Like the actual service, accept PYTHONIOENCODING and PYTHONUNBUFFERED.
             &["-S", "-c", probe],

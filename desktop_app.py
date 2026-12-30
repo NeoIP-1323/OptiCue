@@ -5,14 +5,12 @@ It does not open a browser.
 """
 from __future__ import annotations
 
-import ctypes
 import faulthandler
 import json
 import mimetypes
 import os
-import subprocess
+import sys
 import threading
-import time
 import uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -132,195 +130,12 @@ def multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tuple
     return b"".join(chunks), boundary
 
 
-# Closing the last OptiCue window also stops the services the app needs:
-# the subtitle API on 8000, the Cohere speech server on 8101, and the Ollama
-# background server on 11434. While another app window is still open, they keep running.
 APP_TITLE = "OptiCue"
-LAUNCHER_MUTEX = "Local\\ITP4258_OptiCue_Launcher"
 LOG_DIR = Path(__file__).resolve().parent / "logs"
-CREATE_NO_WINDOW = 0x08000000
-REQUIRED_SERVICES = (
-    # port, label, words that must all be in the command line, words that must not be in it
-    (8000, "subtitle service", ("uvicorn", "app.main:app"), ()),
-    (8101, "Cohere speech server", ("speech_server.cohere_server",), ()),
-    (11434, "Ollama background server", ("ollama.exe", "serve"), ("ollama app.exe",)),
-)
 
 
 def _close_log(message: str) -> None:
     process_logs.append_log(LOG_DIR / "launcher.log", message)
-
-
-def _run_hidden(args: list[str]) -> str:
-    try:
-        res = subprocess.run(
-            args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            creationflags=CREATE_NO_WINDOW, timeout=30,
-        )
-        return res.stdout or ""
-    except Exception:
-        return ""
-
-
-def other_app_windows(own_pid: int) -> list[int]:
-    """Process ids of other OptiCue main windows. Dialogs are not counted."""
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    found: list[int] = []
-    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def visit(hwnd, _lparam):
-        length = user32.GetWindowTextLengthW(hwnd)
-        if length <= 0:
-            return True
-        title = ctypes.create_unicode_buffer(length + 1)
-        user32.GetWindowTextW(hwnd, title, length + 1)
-        if title.value != APP_TITLE:
-            return True
-        cls = ctypes.create_unicode_buffer(64)
-        user32.GetClassNameW(hwnd, cls, 64)
-        is_tk = cls.value == "TkTopLevel"
-        is_tauri = ("Tao" in cls.value or "WRY" in cls.value or "Tauri" in cls.value)
-        if not (is_tk or is_tauri):
-            return True
-        owner = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value and owner.value != own_pid:
-            found.append(int(owner.value))
-        return True
-
-    cb = callback_type(visit)
-    user32.EnumWindows(cb, 0)
-    return found
-
-
-def _listening_pids() -> dict[int, set[int]]:
-    ports = {port for port, _label, _need, _deny in REQUIRED_SERVICES}
-    result: dict[int, set[int]] = {port: set() for port in ports}
-    for line in _run_hidden(["netstat", "-ano", "-p", "TCP"]).splitlines():
-        parts = line.split()
-        if len(parts) < 5 or parts[0].upper() != "TCP" or parts[3].upper() != "LISTENING":
-            continue
-        local = parts[1]
-        try:
-            port = int(local.rsplit(":", 1)[1])
-            pid = int(parts[4])
-        except (ValueError, IndexError):
-            continue
-        if port in ports and pid > 0:
-            result[port].add(pid)
-    return result
-
-
-def _process_table() -> dict[int, tuple[int, str, str]]:
-    """pid -> (parent pid, exe name, command line), from one PowerShell query."""
-    text = _run_hidden([
-        "powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | "
-        "Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
-    ])
-    table: dict[int, tuple[int, str, str]] = {}
-    try:
-        rows = json.loads(text) if text.strip() else []
-    except json.JSONDecodeError:
-        rows = []
-    if isinstance(rows, dict):
-        rows = [rows]
-    for row in rows:
-        try:
-            table[int(row["ProcessId"])] = (
-                int(row.get("ParentProcessId") or 0),
-                str(row.get("Name") or ""),
-                str(row.get("CommandLine") or ""),
-            )
-        except (KeyError, TypeError, ValueError):
-            continue
-    return table
-
-
-def _matches(command: str, need: tuple[str, ...], deny: tuple[str, ...]) -> bool:
-    low = (command or "").lower()
-    return all(word.lower() in low for word in need) and not any(word.lower() in low for word in deny)
-
-
-def _tree_root(pid: int, table: dict[int, tuple[int, str, str]]) -> int:
-    """Walk up through launcher stubs (the venv python.exe starts the real python.exe)."""
-    current = pid
-    for _ in range(5):
-        parent = table.get(current, (0, "", ""))[0]
-        if parent and parent in table and table[parent][2] and table[parent][2] == table[current][2]:
-            current = parent
-            continue
-        break
-    return current
-
-
-def stop_required_services() -> list[str]:
-    """Stop the API, the Cohere speech server, and the Ollama server, with their child processes."""
-    notes: list[str] = []
-    requested = []
-    listening = _listening_pids()
-    table = _process_table()
-    for port, label, need, deny in REQUIRED_SERVICES:
-        pids = listening.get(port) or set()
-        if not pids:
-            notes.append(label + " on " + str(port) + " was not running.")
-            continue
-        for pid in sorted(pids):
-            parent, _, command = table.get(pid, (0, "", ""))
-            if port == 11434 and table.get(parent, (0, "", ""))[1].lower() == "ollama app.exe":
-                notes.append("Ollama is managed by its tray app. Left it running.")
-                continue
-            if not _matches(command, need, deny):
-                notes.append("Port " + str(port) + " is held by another program (pid " + str(pid) + "); left running.")
-                continue
-            root = _tree_root(pid, table)
-            _run_hidden(["taskkill", "/PID", str(root), "/T", "/F"])
-            requested.append((port, label, pid))
-    deadline = time.monotonic() + 10
-    while requested:
-        left = _listening_pids()
-        remaining = []
-        for port, label, pid in requested:
-            if pid not in left.get(port, set()):
-                notes.append(f"Stopped {label} on {port} (pid {pid}).")
-            elif time.monotonic() >= deadline:
-                notes.append(f"{label} on {port} (pid {pid}) is still listening.")
-            else:
-                remaining.append((port, label, pid))
-        requested = remaining
-        if requested:
-            time.sleep(0.3)
-    for note in notes:
-        _close_log("Close: " + note)
-    return notes
-
-
-def stop_services_if_last_window(own_pid: int) -> bool:
-    """Stop the required services only when no other app window is open.
-
-    Waits for the launcher mutex first, so a launcher that is starting services
-    and opening a new window finishes before this checks for other windows.
-    """
-    kernel32 = ctypes.windll.kernel32
-    handle = kernel32.CreateMutexW(None, False, LAUNCHER_MUTEX)
-    held = False
-    if handle:
-        held = kernel32.WaitForSingleObject(handle, 180000) in (0, 0x80)
-    try:
-        others = other_app_windows(own_pid)
-        if others:
-            _close_log("Close: another OptiCue window is open (pid " + ", ".join(map(str, others)) + "); services kept running.")
-            return False
-        _close_log("Close: last OptiCue window closed; stopping required services.")
-        stop_required_services()
-        return True
-    finally:
-        if handle:
-            if held:
-                kernel32.ReleaseMutex(handle)
-            kernel32.CloseHandle(handle)
 
 
 def _parse_drop_paths(raw: str) -> list[str]:
@@ -399,10 +214,6 @@ class SubtitleApp(*_AppBases):
             self.update_idletasks()
         except Exception:
             pass
-        try:
-            stop_services_if_last_window(os.getpid())
-        except Exception as exc:
-            _close_log("Close: could not stop services: " + str(exc))
         self.destroy()
 
     def _build(self):
@@ -876,6 +687,23 @@ def _enable_crash_log():
         return None
 
 
-if __name__ == "__main__":
+def main() -> int:
+    import launcher
+
     _crash_fh = _enable_crash_log()
-    SubtitleApp().mainloop()
+    try:
+        # The GUI owns the lease instead of the short-lived shortcut process.
+        # Closing the final window or killing it in Task Manager releases it.
+        with process_logs.service_lease(process_logs.SERVICE_JOB):
+            if "--start-services" in sys.argv and not launcher.start_legacy_services():
+                return 1
+            SubtitleApp().mainloop()
+        _close_log("Close: released service lease.")
+        return 0
+    except OSError as exc:
+        launcher.show_error("Could not start the desktop services. " + str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,8 +1,7 @@
 """Shared desktop diagnostics, also runnable with just the Python standard library.
 
-Each service sends its output down a pipe to an independent reader. This lets
-the launcher exit and keeps the service from holding a Windows log file open
-while it is renamed. The reader ends when the last writer closes the pipe.
+Each reader joins the desktop's Windows job before it starts a service. It
+receives output by pipe, so the service never locks a log file during rotation.
 """
 from __future__ import annotations
 
@@ -17,6 +16,7 @@ from typing import BinaryIO
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_LINE = 64 * 1024
+SERVICE_JOB = r"Local\OptiCue.Services.v1"  # Same name as services.rs.
 NORMAL_DAYS = 7
 ERROR_DAYS = 30
 MANAGED = ("api.log", "speech.log", "ollama.log", "launcher.log", "desktop.crash.log")
@@ -47,6 +47,56 @@ if os.name == "nt":
     _kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
     _kernel.WaitForSingleObject.restype = wintypes.DWORD
     _kernel.ReleaseMutex.argtypes = _kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    _kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    _kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    _kernel.SetInformationJobObject.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD)
+    _kernel.OpenJobObjectW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    _kernel.OpenJobObjectW.restype = wintypes.HANDLE
+    _kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    _kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+
+    class _BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+            ("flags", wintypes.DWORD), ("min_working_set", ctypes.c_size_t),
+            ("max_working_set", ctypes.c_size_t), ("active_processes", wintypes.DWORD),
+            ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD),
+        ]
+
+    class _ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("basic", _BasicLimits), ("io_counters", ctypes.c_uint64 * 6),
+            ("memory_limits_and_peaks", ctypes.c_size_t * 4),
+        ]
+
+
+@contextmanager
+def service_lease(name: str):
+    """Keep shared services alive while this legacy Python desktop is open."""
+    job = _kernel.CreateJobObjectW(None, name)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        limits = _ExtendedLimits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not _kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        yield
+    finally:
+        _kernel.CloseHandle(job)
+
+
+def _join_service_job(name: str) -> None:
+    # Open only. If the last window exited before this reader started, no
+    # worker may be spawned. Never let a child keep the job's last handle.
+    job = _kernel.OpenJobObjectW(1, False, name)  # JOB_OBJECT_ASSIGN_PROCESS
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not _kernel.AssignProcessToJobObject(job, _kernel.GetCurrentProcess()):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _kernel.CloseHandle(job)
 
 
 @contextmanager
@@ -217,10 +267,35 @@ def consume(stream: BinaryIO, path: Path) -> None:
             missed += 1
 
 
-if __name__ == "__main__":
-    path = Path(sys.argv[1])
+def _read_output(stream: BinaryIO, path: Path) -> None:
     # One maintenance thread per local API, independent of the UI and model processes.
     if path.name == "api.log" and path.parent.name == "logs":
         import threading
         threading.Thread(target=_daily_cleanup, args=(path.parent,), daemon=True).start()
-    consume(sys.stdin.buffer, path)
+    consume(stream, path)
+
+
+def _run_service(path: Path, name: str, command: list[str]) -> int:
+    import subprocess
+
+    try:
+        _join_service_job(name)
+        child = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+            close_fds=True,
+        )
+    except OSError as exc:
+        append_log(path, f"Managed service startup failed (Windows error {exc.winerror}).")
+        return 1
+    with child.stdout:
+        _read_output(child.stdout, path)
+    return child.wait()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        # Older launchers send output directly to stdin.
+        _read_output(sys.stdin.buffer, Path(sys.argv[1]))
+    else:
+        raise SystemExit(_run_service(Path(sys.argv[1]), sys.argv[2], sys.argv[3:]))

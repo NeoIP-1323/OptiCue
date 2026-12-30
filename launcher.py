@@ -1,12 +1,7 @@
 """One-click launcher for the OptiCue desktop app.
 
-Starts, only when they are not already listening:
-  1. Ollama background server: ollama.exe serve on 127.0.0.1:11434 (never ollama app.exe)
-  2. Cohere speech server on 127.0.0.1:8101
-  3. Subtitle API on 127.0.0.1:8000, with SPEECH_URL=http://127.0.0.1:8101 for that process only
-Then opens the native desktop window, falling back to desktop_app.py.
-
-Already running services are reused. Nothing is stopped or restarted.
+Each desktop starts the missing local services and holds a Windows job handle
+while its windows are open. Independent services are reused and left running.
 .env is not modified.
 Run with pythonw.exe so no console window stays open.
 """
@@ -18,7 +13,6 @@ import os
 import socket
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -171,32 +165,19 @@ def start_hidden(args: list[str], cwd: Path, env: dict[str, str] | None, log_nam
     out_path = PROJECT / "logs" / log_name
     child_env = dict(os.environ if env is None else env)
     child_env.update(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-    # Give the service only the pipe writer. The windowless reader can outlive
-    # the launcher, and will close on its own at EOF even on a failed spawn.
-    reader = subprocess.Popen(
-        [str(service_python(Path(sys.executable))), "-I", "-S", "-u", process_logs.__file__, str(out_path)],
+    # Run the stdlib reader outside any per-venv launcher job, just as in
+    # services.rs. It joins the desktop job before creating the real server.
+    base = service_python(Path(sys._base_executable))
+    return subprocess.Popen(
+        [str(base), "-I", "-S", "-u", process_logs.__file__, str(out_path), process_logs.SERVICE_JOB, *args],
         cwd=str(cwd),
-        stdin=subprocess.PIPE,
+        env=child_env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=START_FLAGS,
         close_fds=True,
     )
-    try:
-        return subprocess.Popen(
-            args,
-            cwd=str(cwd),
-            env=child_env,
-            stdin=subprocess.DEVNULL,
-            stdout=reader.stdin,
-            stderr=subprocess.STDOUT,
-            creationflags=START_FLAGS,
-            close_fds=True,
-        )
-    finally:
-        reader.stdin.close()
-        # Reap readers for short-lived services without waiting on healthy servers.
-        threading.Thread(target=reader.wait, name=f"log-{log_name}", daemon=True).start()
 
 
 def wait_until(check, proc: subprocess.Popen | None, timeout: float, label: str) -> bool:
@@ -298,7 +279,7 @@ def open_desktop() -> str | None:
     if not PYTHONW.is_file() or not DESKTOP_APP.is_file():
         return "The desktop window program was not found."
     subprocess.Popen(
-        [str(PYTHONW), str(DESKTOP_APP)],
+        [str(PYTHONW), str(DESKTOP_APP), "--start-services"],
         cwd=str(PROJECT),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -311,7 +292,7 @@ def open_desktop() -> str | None:
 
 
 def acquire_mutex():
-    kernel32 = ctypes.windll.kernel32
+    kernel32 = process_logs._kernel
     handle = kernel32.CreateMutexW(None, False, MUTEX_NAME)
     if not handle:
         return None
@@ -323,27 +304,30 @@ def acquire_mutex():
 
 
 def release_mutex(handle) -> None:
-    if not handle:
-        return
-    ctypes.windll.kernel32.ReleaseMutex(handle)
-    ctypes.windll.kernel32.CloseHandle(handle)
+    if handle:
+        process_logs._kernel.ReleaseMutex(handle)
+        process_logs._kernel.CloseHandle(handle)
+
+
+def start_legacy_services() -> bool:
+    handle = acquire_mutex()
+    if handle is None:
+        show_error("Another launcher is still starting the services. Please wait, then try again.")
+        return False
+    try:
+        for step in (ensure_ollama, ensure_speech, ensure_api):
+            problem = step()
+            if problem:
+                show_error(problem)
+                return False
+        return True
+    finally:
+        release_mutex(handle)
 
 
 def main() -> int:
     log("Launcher started.")
-    handle = acquire_mutex()
-    if handle is None:
-        show_error("Another launcher is still starting the services. Please wait, then try again.")
-        return 1
     try:
-        # The native window reads the user's processing options and starts its
-        # own services. Only the legacy Python window needs them started here.
-        if not (TAURI_EXE.is_file() or TAURI_BUILD_EXE.is_file()):
-            for step in (ensure_ollama, ensure_speech, ensure_api):
-                problem = step()
-                if problem:
-                    show_error(problem)
-                    return 1
         problem = open_desktop()
         if problem:
             show_error(problem)
@@ -353,8 +337,6 @@ def main() -> int:
     except Exception as exc:
         show_error("The launcher failed:\n" + str(exc))
         return 1
-    finally:
-        release_mutex(handle)
 
 
 if __name__ == "__main__":
