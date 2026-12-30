@@ -8,6 +8,7 @@ import { changeStyle, readStyles, writeStyles, type TrackStyles } from "./captio
 import { applyDraft, lastSplit, readDraft, setDraftText, splitLine, undoSplit, writeDraft, type Draft, type Version } from "./drafts";
 import type { SplitProposal } from "./splitTiming";
 import { languageLabel, saveSubtitles, type Format } from "./subtitleFiles";
+import { parseSubtitleFile, type ImportedTrack, type SubtitleFile } from "./subtitleImport";
 import type { CueItem, JobInsights, JobView, LanguageOption, MediaFileInfo, PollJobResponse } from "./types";
 
 interface EditorData {
@@ -15,9 +16,23 @@ interface EditorData {
   media: MediaFileInfo;
   cues: CueItem[];
   languages: LanguageOption[];
+  imported?: ImportedTrack;
 }
 
 async function loadEditor(jobId: string): Promise<EditorData> {
+  if (jobId.startsWith("import_")) {
+    // The native window owns a snapshot of the chosen file. Manual editing
+    // works offline, without a generation job or a running subtitle service.
+    const [media, file] = await Promise.all([
+      invoke<MediaFileInfo>("editor_media"),
+      invoke<SubtitleFile>("editor_subtitle"),
+    ]);
+    const imported = parseSubtitleFile(file);
+    return {
+      media, imported, cues: imported.cues, languages: [],
+      job: { job_id: jobId, status: "done", stage: "done", percent: 100, target_language: "none", planned_stages: [] },
+    };
+  }
   const [media, result, details, languages] = await Promise.all([
     invoke<MediaFileInfo>("editor_media"),
     invoke<PollJobResponse>("poll_subtitle_job", { jobId }),
@@ -49,7 +64,12 @@ export function EditorWindow({ jobId }: { jobId: string }) {
     let cancelled = false;
     setError("");
     loadEditor(jobId).then(result => {
-      if (!cancelled) setData(result);
+      if (cancelled) return;
+      if (result.imported) {
+        setStyles(readStyles(jobId, result.imported.styles));
+        setNotice(result.imported.warning ?? "");
+      }
+      setData(result);
     }).catch(reason => {
       if (!cancelled) setError(String(reason));
     });
@@ -62,12 +82,15 @@ export function EditorWindow({ jobId }: { jobId: string }) {
       <WindowBar className="se-header"><h1>Preview &amp; Edit</h1></WindowBar>
       <div className="editor-loading" role="status">
         <h2>{error || "Opening preview…"}</h2>
-        {error && <button className="app-button" onClick={() => setAttempt(n => n+1)}>Retry</button>}
-        <button className="app-button" onClick={close}>Back to subtitle files</button>
+        {error && !jobId.startsWith("import_")
+          && <button className="app-button" onClick={() => setAttempt(n => n+1)}>Retry</button>}
+        <button className="app-button" onClick={close}>
+          {jobId.startsWith("import_") ? "Back to file selection" : "Back to subtitle files"}
+        </button>
       </div>
     </main>
   );
-  const { job, media, languages } = data;
+  const { job, media, languages, imported } = data;
   const store = (next: Draft) => {
     current.current = next;
     setDraft(next);
@@ -96,7 +119,7 @@ export function EditorWindow({ jobId }: { jobId: string }) {
     setStyles(next);
     setNotice("");
     try {
-      writeStyles(jobId, next);
+      writeStyles(jobId, next, imported?.styles);
       setStyleUnsaved(false);
     } catch {
       setStyleUnsaved(true);
@@ -105,7 +128,7 @@ export function EditorWindow({ jobId }: { jobId: string }) {
   const download = async (version: Version, format: Format, aspectRatio?: number) => {
     try {
       const path = await saveSubtitles(job, media, version, format, data.cues, current.current,
-        { ...styles, aspectRatio: aspectRatio ?? styles.aspectRatio });
+        { ...styles, aspectRatio: aspectRatio ?? styles.aspectRatio }, imported?.name);
       if (path) setNotice(`Saved to ${path}`);
     } catch (reason) {
       setNotice(String(reason));
@@ -131,7 +154,8 @@ export function EditorWindow({ jobId }: { jobId: string }) {
   };
   return <SubtitleEditor
     jobId={jobId} checks={job.quality?.checks}
-    filename={media.name}
+    filename={imported ? imported.name + " · " + media.name : media.name}
+    importedFormat={imported?.format}
     mediaUrl={convertFileSrc(jobId, "preview")}
     audioSelection={job.audio_stream == null ? undefined : {
       position: job.audio_position ?? -1, count: job.audio_track_count ?? 0,
@@ -141,7 +165,8 @@ export function EditorWindow({ jobId }: { jobId: string }) {
     version={version} onVersion={next => { setTrack(next); setNotice(""); }}
     onSplit={split} onUndo={undo} undoIndex={last ? cues.findIndex(c => c.id === last.left) : -1}
     translated={Boolean(job.translation_made)}
-    sourceLabel={languageLabel(job.spoken_language || job.requested_spoken_language, languages)}
+    sourceLabel={imported ? "Imported " + imported.format.toUpperCase()
+      : languageLabel(job.spoken_language || job.requested_spoken_language, languages)}
     targetLabel={languageLabel(job.target_language, languages)}
     styles={styles} onStyleChange={styleChange}
     onChange={change} onClose={close} onExport={download}

@@ -86,13 +86,13 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 
 .setup { display: grid; grid-template-columns: 39% 1fr; flex: 1 0 auto; }
 .media {
-  display: flex; padding: 24px; min-width: 0;
+  display: flex; flex-direction: column; gap: 10px; padding: 24px; min-width: 0;
   background:
     radial-gradient(ellipse at 95% 4%, light-dark(var(--tint),transparent), transparent 74%),
     linear-gradient(155deg,light-dark(#e5edff,#282e4d),light-dark(#dddffc,#101526));
 }
 .generator .media-drop {
-  width: 100%; flex-direction: column; gap: 9px; padding: 18px 14px; min-width: 0;
+  width: 100%; flex: 1 0 auto; flex-direction: column; gap: 9px; padding: 18px 14px; min-width: 0;
   border: 1.5px dashed light-dark(#7783a6,#7f88ab); color: var(--ink); text-align: center; border-radius: 13px;
   background: radial-gradient(ellipse at 52% 26%,light-dark(#ffffffa6,#494b7957),transparent 68%) light-dark(#ffffff44,transparent);
   font-weight: 400;
@@ -112,6 +112,20 @@ button:disabled, select:disabled, input:disabled { cursor: not-allowed; }
 }
 .media-drop:disabled .choose { opacity: .55; }
 .media-drop:hover:not(:disabled) .choose { background: light-dark(var(--accent-soft),#ffffff20); }
+.generator .edit-existing {
+  align-self: center; padding: 7px 11px; min-height: 36px;
+  color: light-dark(#2c4167, var(--ink));
+}
+.edit-existing:hover:enabled { background: light-dark(#ffffff8a, #ffffff12); }
+.edit-files .pair-file {
+  text-align: left; padding: 12px 14px; gap: 12px; background: var(--base); border: 1px solid var(--line);
+}
+.edit-files .pair-file:hover { border-color: var(--active); }
+.edit-files .pair-file svg { color: var(--active); }
+.pair-file span { flex: 1; min-width: 0; }
+.pair-file small, .pair-file strong { display: block; overflow-wrap: anywhere; }
+.pair-file small { font-size: var(--ui-detail); font-weight: 450; color: var(--muted); margin-bottom: 2px; }
+.edit-files p[role=alert] { color: var(--negative); overflow-wrap: anywhere; }
 .settings {
   display: flex; flex-direction: column; justify-content: center; margin: 0;
   padding: clamp(24px,4.5vh,54px) var(--side); min-width: 0;

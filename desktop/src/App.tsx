@@ -19,7 +19,8 @@ import type {
   StartupProgressEvent,
 } from "./types";
 
-import { ArrowRight, AudioLines, Captions, ChevronDown, FolderOpen, RefreshCw, Square, X } from "lucide-react";
+import { ArrowRight, AudioLines, Captions, ChevronDown, FolderOpen, RefreshCw, Square, SquarePen, X } from "lucide-react";
+import { EditFiles, editDrop, type EditPair } from "./EditFiles";
 import { Progress, observeJob, type PollTimes } from "./Progress";
 import { Results } from "./Results";
 import { RecoveryBar } from "./RecoveryBar";
@@ -82,6 +83,10 @@ export function App(): React.JSX.Element {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
   const [closingApp, setClosingApp] = useState<boolean>(false);
+  const [pair, setPair] = useState<EditPair | null>(null);
+  const [pairError, setPairError] = useState("");
+  const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
 
   const isBusy = starting || polling;
   const languagesLoaded = languages.length > 0;
@@ -94,7 +99,7 @@ export function App(): React.JSX.Element {
   const status = serviceStatus(health, polling && job ? job.planned_stages : preview, languagesLoaded);
   const retryAllowed = canRetryServices(bootingServices, starting, polling, pollFailures);
   const disconnected = polling && pollFailures > 0;
-  const canStart = !isBusy && !source.blocked && !status.problem;
+  const canStart = !isBusy && !opening && !pair && !source.blocked && !status.problem;
 
   useEffect(() => {
     if (languagesLoaded) rememberSelection(prefs.rememberLanguages, spokenCode, targetCode);
@@ -197,16 +202,49 @@ export function App(): React.JSX.Element {
     };
   }, [bootServices, loadLanguages]);
 
-  // Handle selecting or dropping 1..N file paths with all validation & state guards
   const latestSelection = useRef(0);
+  const openFiles = useCallback(async (files: EditPair) => {
+    if (openingRef.current || busyRef.current) return;
+    ++latestSelection.current;
+    openingRef.current = true;
+    setOpening(true);
+    setPairError("");
+    try {
+      await invoke("open_import_editor", { localPath: files.media, subtitlePath: files.subtitle });
+      setPair(null);
+      setNotice(null);
+    } catch (err) {
+      setPair(files);
+      setPairError(String(err));
+    } finally {
+      openingRef.current = false;
+      setOpening(false);
+    }
+  }, []);
+
+  // A dropped pair goes straight to its own editor. Keep the generator's
+  // current file, result and processing options intact.
   const handleCandidatePaths = useCallback(
     async (paths: string[]) => {
-      if (!paths.length) return;
+      if (!paths.length || openingRef.current) return;
       if (busyRef.current) {
         setNotice({
           kind: "warning",
           text: "Stop generation or wait for it to finish before choosing another video.",
         });
+        return;
+      }
+      try {
+        const files = editDrop(paths, pair, video?.path ?? "");
+        if (files) {
+          setPairError("");
+          if (!pair && files.media && files.subtitle) await openFiles(files);
+          else setPair(files);
+          return;
+        }
+      } catch (err) {
+        if (pair) setPairError(String(err));
+        else setNotice({ kind: "warning", text: String(err) });
         return;
       }
       const firstPath = paths[0];
@@ -236,7 +274,7 @@ export function App(): React.JSX.Element {
         if (selection === latestSelection.current) setNotice({ kind: "error", text: String(err) });
       }
     },
-    [video],
+    [video, pair, openFiles],
   );
 
   const handleCandidatePathsRef = useRef(handleCandidatePaths);
@@ -357,7 +395,7 @@ export function App(): React.JSX.Element {
   };
 
   const reconnect = async (item: LastJob, retry: boolean, fresh = false) => {
-    if (busyRef.current || !health?.api_ready) return;
+    if (busyRef.current || !health?.api_ready || opening || pair) return;
     busyRef.current = true;
     const selection = ++latestSelection.current;
     let attached = false;
@@ -610,7 +648,7 @@ export function App(): React.JSX.Element {
     </WindowBar>
     <div className="generator-content">
     {((!video && !job) || job?.status === "failed" || job?.status === "cancelled") && <RecoveryBar
-      ready={!!health?.api_ready && languagesLoaded} busy={isBusy} reconnect={reconnect}
+      ready={!!health?.api_ready && languagesLoaded} busy={isBusy || opening || !!pair} reconnect={reconnect}
       startOver={item => {
         if (video?.path === item.path) prepareFreshRun();
         else void reconnect(item, false, true);
@@ -624,12 +662,17 @@ export function App(): React.JSX.Element {
     <section className="setup" aria-label="Video and subtitle settings">
       <div className="media">
         <button type="button" className={`media-drop${isDragging ? " dragging" : ""}`}
-          disabled={isBusy} onClick={handleChooseFile} title={video?.path}>
+          disabled={isBusy || opening} onClick={handleChooseFile} title={video?.path}>
           <img src={artwork} alt="" draggable={false}/>
           <strong>{isDragging && !isBusy ? "Release to select this file" : video?.name ?? "Drop your video here"}</strong>
           <span>{video ? `${formatFileSize(video.size_bytes)} · Local file` : <>MP4, MKV, MOV and more<br/>Audio files also supported</>}</span>
           <span className="choose"><FolderOpen/>{video ? "Change file" : "Choose file"}</span>
         </button>
+        {!isBusy && <button className="edit-existing" disabled={opening} aria-haspopup="dialog"
+          title="Open a video with an SRT, VTT or ASS file. You can also drop both files together."
+          onClick={() => { setPairError(""); setPair({ media: video?.path ?? "", subtitle: "" }); }}>
+          <SquarePen/>{opening ? "Opening editor…" : "Edit existing subtitles"}
+        </button>}
       </div>
       <form className="settings" onSubmit={event => {
         event.preventDefault();
@@ -699,7 +742,8 @@ export function App(): React.JSX.Element {
         : video && status.problem ? "Waiting for required services…" : status.problem}/>
     {job?.status === "done" && jobVideo && <Results key={job.job_id} media={jobVideo} job={job} languages={languages}/>}
     </div>
-    {!closingApp && source.dialog}
+    {!closingApp && (pair ? <EditFiles pair={pair} opening={opening} error={pairError}
+      update={files => { setPair(files); setPairError(""); }} show={openFiles}/> : source.dialog)}
     {closingApp && <div className="closing" role="status">
       <div><h2>Closing OptiCue</h2><p>Stopping the local speech, subtitle and model services…</p></div>
     </div>}

@@ -18,12 +18,13 @@ export function languageLabel(code: string | null | undefined, languages: Langua
 }
 
 export function exportDestination(job: JobView, media: MediaFileInfo, version: Version,
-  format: Format, prefs: Preferences) {
+  format: Format, prefs: Preferences, importedName?: string) {
   const language = version === "translated" ? job.target_language : job.spoken_language;
   const suffix = language && language !== "none" && language !== "auto" && /^[a-zA-Z]{2,3}(-[a-zA-Z]+)*$/.test(language)
     ? "." + language : "";
   const base = suggestedSubtitleFilename(media, null, version, format);
-  const name = base.slice(0, -format.length - 1) + suffix + "." + format;
+  const name = importedName ? importedName.replace(/\.(srt|vtt|ass)$/i, "") + "_edited." + format
+    : base.slice(0, -format.length - 1) + suffix + "." + format;
   const dir = prefs.folder === "video" ? media.path.slice(0, Math.max(0, media.path.lastIndexOf("\\"), media.path.lastIndexOf("/")))
     : prefs.folder === "custom" ? prefs.customFolder : "";
   return { name, quickPath: dir ? dir.replace(/[\\/]+$/, "") + "\\" + name : "" };
@@ -41,12 +42,12 @@ async function afterExport(path: string, openFolder: boolean) {
 // identical to the service's export and remain available if the cue list failed to load.
 export async function saveSubtitles(
   job: JobView, media: MediaFileInfo, version: Version, format: Format,
-  cues: CueItem[], draft: Draft, styles?: JobStyles,
+  cues: CueItem[], draft: Draft, styles?: JobStyles, importedName?: string,
 ): Promise<string | null> {
-  const downloadPath = format === "ass" ? undefined : job.downloads?.[`${version}_${format}`];
-  if (format !== "ass" && !downloadPath) throw new Error("This subtitle file isn't available yet.");
+  const downloadPath = format === "ass" || importedName ? undefined : job.downloads?.[`${version}_${format}`];
+  if (!importedName && format !== "ass" && !downloadPath) throw new Error("This subtitle file isn't available yet.");
   let text: string | undefined;
-  if (hasEdits(draft, version) || format === "ass") {
+  if (importedName || hasEdits(draft, version) || format === "ass") {
     if (!cues.length) throw new Error("Couldn't load every edited line. Reopen the editor and try again.");
     const edited = applyDraft(cues, draft, version);
     const ids = new Set(edited.map(c => c.id));
@@ -72,14 +73,14 @@ export async function saveSubtitles(
     }
   }
   const prefs = readPreferences();
-  const { name, quickPath } = exportDestination(job, media, version, format, prefs);
+  const { name, quickPath } = exportDestination(job, media, version, format, prefs, importedName);
   if (quickPath && await invoke<boolean>("save_new_subtitle", {
     destinationPath: quickPath, text: text ?? null, downloadPath: downloadPath ?? null,
   })) {
     return afterExport(quickPath, prefs.openFolder);
   }
   const destinationPath = await save({
-    title: `Save ${version} subtitles`,
+    title: importedName ? "Save edited subtitles" : `Save ${version} subtitles`,
     defaultPath: name,
     filters: [{ name: formatNames[format], extensions: [format] }],
   });

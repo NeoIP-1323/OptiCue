@@ -1,6 +1,7 @@
 //! Each editor can stream only its own selected media, at preview://localhost/<job id>.
 //! Never treat the URL as a filesystem path or read a full video into memory.
 use super::MediaFileInfo;
+use crate::subtitle_import::Subtitle;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -11,16 +12,21 @@ use tauri::http::{header, Method, Request, Response, StatusCode};
 pub const PREFIX: &str = "editor-";
 const MAX_CHUNK: u64 = 2 * 1024 * 1024;
 
+struct Editor {
+    media: MediaFileInfo,
+    subtitle: Option<Subtitle>,
+}
+
 #[derive(Default)]
-pub struct Editors(Mutex<HashMap<String, MediaFileInfo>>);
+pub struct Editors(Mutex<HashMap<String, Editor>>);
 
 impl Editors {
-    pub fn reserve(&self, label: &str, media: MediaFileInfo) -> Result<(), String> {
+    pub fn reserve(&self, label: &str, media: MediaFileInfo, subtitle: Option<Subtitle>) -> Result<(), String> {
         let mut editors = self.0.lock().map_err(|e| e.to_string())?;
         if editors.contains_key(label) {
             return Err("The editor for this job is already opening.".into());
         }
-        editors.insert(label.to_owned(), media);
+        editors.insert(label.to_owned(), Editor { media, subtitle });
         Ok(())
     }
 
@@ -31,7 +37,11 @@ impl Editors {
     }
 
     pub fn media(&self, label: &str) -> Option<MediaFileInfo> {
-        self.0.lock().ok()?.get(label).cloned()
+        Some(self.0.lock().ok()?.get(label)?.media.clone())
+    }
+
+    pub fn subtitle(&self, label: &str) -> Option<Subtitle> {
+        self.0.lock().ok()?.get(label)?.subtitle.clone()
     }
 
     pub fn for_request(&self, label: &str, path: &str) -> Option<MediaFileInfo> {
@@ -181,7 +191,7 @@ mod tests {
         let info = crate::validate_media_path(&movie.to_string_lossy()).unwrap();
         let editors = Editors::default();
         let label = "editor-job_92";
-        editors.reserve(label, info).unwrap();
+        editors.reserve(label, info, None).unwrap();
         let sound = "/job_92/audio";
         let source = job.join("source_path.txt");
         let wav = job.join("audio.wav");
@@ -217,8 +227,9 @@ mod tests {
         let info = crate::validate_media_path(&path.to_string_lossy()).unwrap();
         let editors = Editors::default();
         let label = "editor-job_123";
-        editors.reserve(label, info.clone()).unwrap();
-        assert!(editors.reserve(label, info).is_err());
+        editors.reserve(label, info.clone(), None).unwrap();
+        assert!(editors.reserve(label, info, None).is_err());
+        assert!(editors.subtitle(label).is_none());
         assert!(editors.for_request("main", "/job_123").is_none());
         assert!(editors.for_request(label, "/job_other").is_none());
         assert!(editors.for_request(label, "/job_123/../elsewhere.mp4").is_none());

@@ -61,6 +61,30 @@ def test_editor_request_is_local_and_protected_from_generation(make_client, monk
         assert db.get_cues("job_edit") == []
 
 
+def test_imported_subtitles_use_local_assistant_without_a_generation_job(make_client, monkeypatch):
+    app = make_client(START_WORKER="false").app
+    pipeline = app.state.pipeline
+    change = {"id": 2, "text": "Good afternoon", "reason": "Formal greeting"}
+    chat = Mock(return_value={"content": json.dumps({"changes": [change]})})
+    monkeypatch.setattr(pipeline.llm, "chat", chat)
+    batch = {"instruction": "Make the greeting formal", "version": "original",
+             "lines": [{"id": 2, "text": "Hi", "source": "Hi", "editable": True}]}
+    path = "/api/v1/editor/assistant"
+    with TestClient(app, client=("192.0.2.1", 61000)) as remote:
+        assert remote.post(path, json=batch).status_code == 403
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        assert local.post(path, json={**batch, "version": "translated"}).status_code == 422
+        with pipeline.generation_context({}):
+            assert local.post(path, json=batch).status_code == 409
+        chat.assert_not_called()
+        assert local.post(path, json=batch).json() == {"changes": [change]}
+        chat.return_value = {"content": "invalid"}
+        assert local.post(path, json=batch).json() == {
+            "changes": [], "skipped_ids": [2], "retry_count": 2,
+        }
+        assert app.state.db.list_jobs() == []
+
+
 @pytest.mark.parametrize("provider", ["ollama", "openai"])
 def test_editor_recovers_from_bad_model_payloads_over_http(make_client, monkeypatch, provider):
     app = make_client(START_WORKER="false", LLM_PROVIDER=provider, LLM_MODEL="local-fixture").app

@@ -610,16 +610,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "no translated subtitle for this job")
         return job
 
-    @app.post("/api/v1/jobs/{job_id}/assistant")
-    def edit_draft(job_id: str, item: AssistantRequest, request: Request):
-        job = _editor_job(job_id, item.version, request)
+    def _assist(item: AssistantRequest, job: dict, background: dict):
         try:
             with editor_context():
-                return assist_subtitles(llm, item, job, db.get_background(job_id) or {})
+                return assist_subtitles(llm, item, job, background)
         except LLMError as exc:
             raise HTTPException(503, "Language model unavailable. Check local services.") from exc
         except ValueError as exc:
             raise HTTPException(502, "Couldn't validate the proposed edits. Your draft is unchanged.") from exc
+
+    @app.post("/api/v1/jobs/{job_id}/assistant")
+    def edit_draft(job_id: str, item: AssistantRequest, request: Request):
+        job = _editor_job(job_id, item.version, request)
+        return _assist(item, job, db.get_background(job_id) or {})
+
+    @app.post("/api/v1/editor/assistant")
+    def edit_import(item: AssistantRequest, request: Request):
+        # External subtitles live in the editor. A model request receives only
+        # the selected draft lines and context, never a path or a synthetic job.
+        if not _client_is_localhost(request):
+            raise HTTPException(403, "subtitle suggestions are only available from localhost")
+        if item.version != "original":
+            raise HTTPException(422, "Imported subtitles have one editable track.")
+        return _assist(item, {}, {})
 
     @app.post("/api/v1/jobs/{job_id}/suggestion")
     def suggest_subtitle(job_id: str, item: SuggestionRequest, request: Request) -> dict[str, str]:

@@ -1,4 +1,5 @@
 mod preview;
+mod subtitle_import;
 mod notifications;
 pub mod services;
 
@@ -166,20 +167,41 @@ async fn open_subtitle_editor(
     {
         return Err("Invalid editor request.".into());
     }
+    let media = inspect_media_file(local_path).await?;
+    show_editor(window, media, job_id, None)
+}
+
+#[tauri::command]
+async fn open_import_editor(
+    window: WebviewWindow, local_path: String, subtitle_path: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Open subtitle files from the main window.".into());
+    }
+    let (media, id, subtitle) = tauri::async_runtime::spawn_blocking(move || {
+        let media = validate_media_path(&local_path)?;
+        let (id, subtitle) = subtitle_import::load(&media, &subtitle_path)?;
+        Ok::<_, String>((media, id, subtitle))
+    }).await.map_err(|e| e.to_string())??;
+    show_editor(window, media, id, Some(subtitle))
+}
+
+fn show_editor(
+    window: WebviewWindow, media: MediaFileInfo, job_id: String, subtitle: Option<subtitle_import::Subtitle>,
+) -> Result<(), String> {
     let app = window.app_handle();
     let label = format!("{}{job_id}", preview::PREFIX);
     if let Some(editor) = app.get_webview_window(&label) {
         editor.unminimize().map_err(|e| e.to_string())?;
         return editor.set_focus().map_err(|e| e.to_string());
     }
-    let media = inspect_media_file(local_path).await?;
     let title = format!("Preview & Edit — {}", media.name);
     let editors = app.state::<preview::Editors>();
     let close_state = app.state::<AppCloseState>();
     if close_state.closing.load(Ordering::SeqCst) {
         return Err("The application is closing.".into());
     }
-    editors.reserve(&label, media)?;
+    editors.reserve(&label, media, subtitle)?;
     // Use a separate top-level window so the generator stays accessible.
     let url = WebviewUrl::App(format!("index.html?editor=1&jobId={job_id}").into());
     let editor = WebviewWindowBuilder::new(app, &label, url)
@@ -207,13 +229,23 @@ fn editor_media(window: WebviewWindow) -> Result<MediaFileInfo, String> {
 }
 
 #[tauri::command]
+fn editor_subtitle(window: WebviewWindow) -> Result<subtitle_import::Subtitle, String> {
+    window.state::<preview::Editors>().subtitle(window.label())
+        .ok_or_else(|| "No subtitle file is associated with this editor.".into())
+}
+
+#[tauri::command]
 async fn assist_subtitles(window: WebviewWindow, batch: Value) -> Result<Value, String> {
     let job_id = window
         .label()
         .strip_prefix(preview::PREFIX)
         .filter(|_| window.state::<preview::Editors>().media(window.label()).is_some())
         .ok_or_else(|| "Open Preview & Edit to use the AI Assistant.".to_string())?;
-    let url = format!("{API_BASE}/api/v1/jobs/{job_id}/assistant");
+    let url = if job_id.starts_with("import_") {
+        format!("{API_BASE}/api/v1/editor/assistant")
+    } else {
+        format!("{API_BASE}/api/v1/jobs/{job_id}/assistant")
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(620))
@@ -742,7 +774,9 @@ pub fn run() {
             inspect_media_file,
             inspect_subtitle_tracks,
             open_subtitle_editor,
+            open_import_editor,
             editor_media,
+            editor_subtitle,
             assist_subtitles,
             notify_generation,
             open_logs_folder,

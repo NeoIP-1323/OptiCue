@@ -87,7 +87,7 @@ function parseStyle(value: unknown): Partial<CaptionStyle> {
   return style;
 }
 
-function parseTrack(value: unknown): TrackStyles {
+export function parseTrack(value: unknown): TrackStyles {
   const track: TrackStyles = { base: defaultCaption, lines: {} };
   if (!record(value)) return track;
   track.base = { ...defaultCaption, ...parseStyle(value.base) };
@@ -101,13 +101,15 @@ function parseTrack(value: unknown): TrackStyles {
   return track;
 }
 
-export function readStyles(jobId: string): JobStyles {
+export function readStyles(jobId: string, imported?: JobStyles): JobStyles {
   let data: Record<string, unknown> = {};
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(styleKey(jobId)) ?? "{}");
+    const saved: unknown = JSON.parse(localStorage.getItem(styleKey(jobId)) ?? "null");
     if (record(saved)) data = saved;
+    else if (imported) return imported;
   } catch {
     // Existing text drafts and the player work even if a style record can't be opened.
+    if (imported) return imported;
   }
   const result: JobStyles = { original: parseTrack(data.original), translated: parseTrack(data.translated) };
   const ratio = data.aspectRatio;
@@ -115,8 +117,9 @@ export function readStyles(jobId: string): JobStyles {
   return result;
 }
 
-export function writeStyles(jobId: string, styles: JobStyles) {
-  if (hasStyle(styles.original) || hasStyle(styles.translated)) {
+export function writeStyles(jobId: string, styles: JobStyles, imported?: JobStyles) {
+  // A reset to the application default is itself an edit to a styled import.
+  if (imported || hasStyle(styles.original) || hasStyle(styles.translated)) {
     localStorage.setItem(styleKey(jobId), JSON.stringify(styles));
   } else {
     localStorage.removeItem(styleKey(jobId));

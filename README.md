@@ -134,6 +134,10 @@ The desktop remembers the most recent job and its local media path on this devic
 
 ### Preview and editing
 
+**Already have subtitles?** On Windows, drop the media and one SRT, VTT or ASS file together, or choose **Edit existing subtitles** below the drop area. If you already selected a video, you only need to add the subtitle file. This opens **Preview & Edit** directly and skips generation. Reopening the same unchanged pair restores the local draft. Export defaults to a separate file with `_edited` in the name.
+
+Use a subtitle file up to 16 MiB, encoded as UTF-8 or UTF-16 with a byte order mark. Cues must have valid timings and cannot overlap. The editor supports OptiCue's ASS styles. Some effects from other subtitle editors may be lost on export, so keep your original copy.
+
 In **Subtitle lines**, choose **Needs review** to see flagged lines and the reason for each warning. Move between issues, listen, edit and choose **Mark reviewed**. The **Reviewed** filter lets you reopen a line. Marks stay local to this job and apply to every split part of the original line. The report keeps the original diagnostics and checks required spellings against the final text.
 
 After generation, choose **Subtitle files → Preview & Edit**. The generator stays open in its own window. Select an original or translated track in the editor header. Text edits, splits and appearance are saved locally per job and track. The generated files remain available through the API.
@@ -142,7 +146,7 @@ After generation, choose **Subtitle files → Preview & Edit**. The generator st
 - Place the cursor between words and click **Split at cursor** or press **Ctrl+Enter**. A matching source word supplies the new line's start time. For a translation, an unmatched edit or a job without word timings, adjust the estimated boundary with the slider or **Use playhead**, then **Confirm split**. **Undo split** merges the most recent pair on this track, keeping text edited after the cut.
 - Choose **ASS · Styled** to export the appearance. The player needs ASS support and the chosen fonts. Some players support only the outline when both outline and background are enabled. SRT and VTT exports contain text and timing only.
 - Open **AI Assistant** beside **Aa Style**. Give a correction such as “Hikari is a train here. Use 光號 for the train name.” Choose the whole active track, one line or a time range. Manually edited lines and splits are protected by default. Click a time to preview, then apply selected changes or opt into automatic application. Undo is available for the latest assistant update in the current editing session.
-- The assistant uses the configured language model, your instructions, the current draft and any saved job context. It does not repeat transcription or web research. Cancelling an assistant review discards pending suggestions and waits for the current batch to return. Generation and assistant batches share one model lock. Wait for active generation to finish before requesting edits.
+- The assistant uses the configured language model, your instructions, the current draft and any saved job context. Imported subtitles have no previous job context. It does not repeat transcription or web research. Cancelling an assistant review discards pending suggestions and waits for the current batch to return. Generation and assistant batches share one model lock. Wait for active generation to finish before requesting edits.
 - If the model returns an unusable edit, the assistant keeps valid suggestions and retries only unresolved lines, up to three review passes per line. The last pass checks each remaining line separately. Skipped lines stay unchanged and the editor shows their line numbers. If the service stops responding, you can review the suggestions collected so far even when automatic application was selected. Pending suggestions stay in the open editor until you apply or discard them.
 
 ## Run the web app with Docker
@@ -227,6 +231,7 @@ The example uses CPU execution. Set `SPEECH_URL=http://127.0.0.1:8100` for the s
 | GET | `/api/v1/jobs/{job_id}/cues` | Timed lines. Add `?include_words=true` for available source word timings. |
 | POST | `/api/v1/jobs/{job_id}/suggestion` | Local AI suggestion for a completed job's selected line. |
 | POST | `/api/v1/jobs/{job_id}/assistant` | Local editor request with `version`, `instruction` and `lines`. Returns `changes` for up to eight editable lines plus four context lines. Recovery responses can include `retry_count`, `skipped_ids` and `interrupted`. |
+| POST | `/api/v1/editor/assistant` | Same local assistant for an imported track. Uses `version=original` and the submitted lines without creating a generation job. |
 | GET | `/api/v1/jobs/{job_id}/subtitles` | Generated SRT or VTT via `format` and `version`. Local editor changes and ASS export are handled by the desktop. |
 | GET | `/api/v1/monitor` | Job quality records and actions. |
 | GET | `/api/v1/health` | API readiness and backend configuration status. |

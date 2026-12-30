@@ -21,6 +21,7 @@ interface EditorProps {
   jobId: string;
   checks?: QualityCheck[];
   filename: string;
+  importedFormat?: Format;
   mediaUrl: string;
   audioSelection?: AudioSelection;
   cues: CueItem[];
@@ -177,7 +178,7 @@ export const CueList = memo(function CueList({
 
 export function SubtitleEditor({
   jobId, checks,
-  filename, mediaUrl, audioSelection, cues, originalCues, assistant, translated, sourceLabel, targetLabel,
+  filename, importedFormat, mediaUrl, audioSelection, cues, originalCues, assistant, translated, sourceLabel, targetLabel,
   onChange, onClose, onExport, notice, styles, onStyleChange, version, onVersion, onSplit, onUndo, undoIndex,
 }: EditorProps) {
   const video = useRef<HTMLVideoElement>(null);
@@ -202,7 +203,7 @@ export function SubtitleEditor({
   const styled = useMemo(() => hasStyle(track), [track]);
   const [chosenFormat, setFormat] = useState<Format | null>(null);
   const preferredFormat = usePreferences().format;
-  const format = chosenFormat ?? (styled ? "ass" : preferredFormat);
+  const format = chosenFormat ?? (styled ? "ass" : importedFormat ?? preferredFormat);
   const [cursor, setCursor] = useState<{ id: number; offset: number } | null>(null);
   const [review, setReview] = useState<SplitProposal | null>(null);
   const [time, setTime] = useState(0);
@@ -344,7 +345,7 @@ export function SubtitleEditor({
   return (
     <main className="subtitle-editor">
       <WindowBar className="se-header">
-        <button className="se-back" onClick={onClose}><ArrowLeft /> Subtitle files</button>
+        <button className="se-back" onClick={onClose}><ArrowLeft /> {importedFormat ? "Back" : "Subtitle files"}</button>
         <h1 title={filename}>{filename}</h1>
         <div className="se-exports">
           {translated && (
@@ -462,7 +463,7 @@ export function SubtitleEditor({
                   <span className="se-clock">{clock(line.start, true)} – {clock(line.end, true)}</span>
                   <button className="se-restore" disabled={cueText(line, version) === cueText(initial, version)}
                     onClick={() => onChange(line.id, version, cueText(initial, version))}>
-                    <History /> {line.source_id === undefined ? "Restore AI text" : "Restore line"}
+                    <History /> {line.source_id !== undefined ? "Restore line" : importedFormat ? "Restore text" : "Restore AI text"}
                   </button>
                 </div>
                 <textarea id="se-entry" dir="auto" rows={2} spellCheck={false} value={entry}
@@ -545,7 +546,7 @@ export function SubtitleEditor({
           || (separateAudio && playing && "Playing the selected track’s extracted dialogue audio.") ||
           (styled && format !== "ass" ? "Choose ASS to keep your styling." : changes.size
           ? `${changes.size} edited ${changes.size === 1 ? "line" : "lines"}`
-          : "AI-generated subtitles")}</span>
+          : importedFormat ? "Imported " + importedFormat.toUpperCase() + " subtitles" : "AI-generated subtitles")}</span>
         {pinned !== null && pinned !== playhead && ready && (
           <button onClick={() => { setPinned(null); setLoop(false); }}>Follow playback</button>
         )}
