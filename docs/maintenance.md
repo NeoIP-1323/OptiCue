@@ -12,6 +12,7 @@ The Windows launchers resolve `logs/` from the project directory. Launching from
 | --- | --- | --- |
 | Cannot open the app, services fail to start or stay open | `logs/launcher.log` | Rust launcher, Python shortcut and fallback window |
 | Upload, job or worker error | `logs/api.log` | Local Uvicorn and worker output |
+| AI Assistant skipped a line | `logs/api.log` | Search for `Editor validation failed` to see the failure category, pass number and unresolved line count |
 | Speech startup, transcription or device issue | `logs/speech.log` | Local Cohere service |
 | Model server startup trouble | `logs/ollama.log` | Ollama when started by this project |
 | Desktop code crashes | `logs/desktop.crash.log` | Native panic location or Python fallback fault handler |
@@ -19,6 +20,12 @@ The Windows launchers resolve `logs/` from the project directory. Launching from
 | Incorrect transcription or translation | `data/jobs/<job_id>/monitor.json` and the monitor API | Per-job checks and SQLite history |
 
 From the project root, follow a live log in PowerShell with `Get-Content -LiteralPath .\logs\launcher.log -Tail 40 -Wait`. Reopen it after a rotation. A reused server keeps its own output destination. For example, when the Ollama tray application already owns the server, its output stays with Ollama. Closing the last window leaves that tray-managed server running.
+
+### Editor review
+
+The assistant checks up to eight editable lines per request. A successful model HTTP response can still contain unreadable JSON (`invalid_json`), a missing changes list (`invalid_changes_array`), an unexpected or repeated ID, or an invalid replacement. The validation log records categories and counts without copying the instruction, dialogue or model reply.
+
+The editor keeps valid suggestions while the service retries unresolved lines in smaller groups and finally one at a time. The API returns `skipped_ids` for lines it could not check and `retry_count` for additional model calls. The editor displays line numbers from the reviewed track. A model outage interrupts the scan, leaving available suggestions for manual review. Apply wanted changes before closing the editor or switching tracks.
 
 ### Retention and privacy
 

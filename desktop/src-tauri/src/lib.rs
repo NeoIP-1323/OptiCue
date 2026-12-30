@@ -222,7 +222,15 @@ async fn assist_subtitles(window: WebviewWindow, batch: Value) -> Result<Value, 
             Ok(resp) => resp.into_json::<Value>().map_err(|e| e.to_string()),
             Err(ureq::Error::Status(code, resp)) => {
                 let body = resp.into_string().unwrap_or_default();
-                Err(extract_api_detail(&body, &format!("AI Assistant returned HTTP {code}")))
+                let status = format!("AI Assistant returned HTTP {code}");
+                let detail = extract_api_detail(&body, &status);
+                // Older local services returned 502 for a rejected batch. Keep
+                // that status so the editor can isolate it from service outages.
+                if code == 502 && detail != status {
+                    Err(format!("{status}. {detail}"))
+                } else {
+                    Err(detail)
+                }
             }
             Err(e) => Err(format!("Could not reach the subtitle service: {e}")),
         }

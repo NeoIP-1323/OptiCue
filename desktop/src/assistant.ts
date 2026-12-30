@@ -17,7 +17,25 @@ interface Line {
 }
 export interface Batch { version: Version; instruction: string; lines: Line[] }
 interface Answer { id: number; text: string; reason: string }
-export type Reply = { changes: Answer[] };
+export interface Reply {
+  changes: Answer[];
+  skipped_ids?: number[];
+  retry_count?: number;
+  interrupted?: boolean;
+}
+export interface ReviewProgress {
+  done: number;
+  changes: number;
+  skipped: number;
+  retries: number;
+}
+export interface ReviewResult {
+  proposals: Proposal[];
+  skipped: number[]; // Display positions in the snapshot, not database IDs.
+  retries: number;
+  unchecked: number;
+  interruption?: string;
+}
 export interface Proposal extends Answer {
   index: number;
   start: number;
@@ -78,33 +96,95 @@ function* batches(cues: CueItem[], indices: number[], version: Version) {
   }
 }
 
+// Discard both copies of a duplicate. An unexpected ID cannot authorize an
+// edit to a neighbour or invalidate a valid edit to another line.
+function readChanges(reply: Reply, targets: Map<number, number>) {
+  const answers = new Map<number, Answer>();
+  const failed = new Set(Array.isArray(reply?.skipped_ids) ? reply.skipped_ids : []);
+  let unknown = !Array.isArray(reply?.changes);
+  for (const change of unknown ? [] : reply.changes) {
+    if (!targets.has(change?.id)) {
+      unknown = true;
+      continue;
+    }
+    const { id } = change;
+    const text = typeof change.text === "string" ? change.text.replace(/\r\n/g, "\n").trim() : "";
+    const reason = typeof change.reason === "string" ? change.reason.trim() : "";
+    if (answers.has(id) || !text || !reason || [...text].length > 768 || [...reason].length > 512
+      || /-->|\d{2}:\d{2}[.,]\d{3}|[\x00-\x08\x0b-\x1f]|\n[ \t]*\n/.test(text)) {
+      failed.add(id);
+    } else answers.set(id, { id, text, reason });
+  }
+  // An omitted line normally means "unchanged". With a malformed or
+  // unidentifiable edit we cannot assume that for the unresolved lines.
+  if (unknown) for (const id of targets.keys()) if (!answers.has(id)) failed.add(id);
+  return { answers, failed };
+}
+
 export async function requestEdits(
   cues: CueItem[], draft: Draft, version: Version, indices: number[], instruction: string,
   send: (batch: Batch) => Promise<Reply>, signal: AbortSignal,
-  progress: (done: number, changes: number) => void,
-): Promise<Proposal[]> {
+  progress: (status: ReviewProgress) => void,
+): Promise<ReviewResult> {
   const proposals: Proposal[] = [];
-  let done = 0;
-  for (const { lines, targets } of batches(cues, indices, version)) {
-    if (signal.aborted) return [];
-    const reply = await send({ version, instruction, lines });
-    if (signal.aborted) return [];
-    done += targets.size;
-    for (const change of reply.changes) {
-      const index = targets.get(change.id);
-      if (index === undefined || !change.text.trim()) throw new Error("Invalid assistant edit. Try again.");
-      targets.delete(change.id);
+  const skipped: number[] = [];
+  let done = 0, retries = 0;
+  let interruption: string | undefined;
+
+  async function check(lines: Line[], targets: Map<number, number>, isolated = false) {
+    let reply: Reply;
+    try {
+      reply = await send({ version, instruction, lines });
+    } catch (error) {
+      if (signal.aborted) return;
+      const message = (error instanceof Error ? error.message : String(error)).trim();
+      if (!/\bHTTP 502\b|\b502 Bad Gateway\b|Couldn't validate the proposed edits/i.test(message)) {
+        interruption = message || "The subtitle service stopped responding.";
+        return;
+      }
+      // Older services can reject the entire group. Only on that path,
+      // give each target one isolated attempt with read-only neighbours.
+      if (!isolated) {
+        for (const index of targets.values()) {
+          if (signal.aborted || interruption) break;
+          const [single] = batches(cues, [index], version);
+          retries++;
+          await check(single.lines, single.targets, true);
+        }
+        return;
+      }
+      reply = { changes: [], skipped_ids: [...targets.keys()] };
+    }
+    if (signal.aborted) return;
+    const extra = reply?.retry_count ?? 0;
+    if (Number.isSafeInteger(extra) && extra > 0) retries += extra;
+    const { answers, failed } = readChanges(reply, targets);
+    for (const [id, index] of targets) {
+      if (failed.has(id)) {
+        skipped.push(index + 1);
+        continue;
+      }
+      const change = answers.get(id);
+      if (!change) continue;
       const row = cues[index];
       const before = cueText(row, version);
-      if (before.trim() === change.text.trim()) continue;
+      if (before.trim() === change.text) continue;
       proposals.push({
         ...change, before, index, start: row.start, end: row.end,
         source: cueText(row, "original"), wasAI: !!draft[row.id]?.assistant?.[version],
       });
     }
-    progress(done, proposals.length);
+    done += targets.size;
+    progress({ done, changes: proposals.length, skipped: skipped.length, retries });
+    if (reply?.interrupted) interruption = "The language model became unavailable.";
   }
-  return proposals.sort((a, b) => a.index - b.index);
+
+  for (const { lines, targets } of batches(cues, indices, version)) {
+    if (signal.aborted || interruption) break;
+    await check(lines, targets);
+  }
+  if (signal.aborted) return { proposals: [], skipped: [], retries: 0, unchecked: indices.length };
+  return { proposals, skipped, retries, unchecked: indices.length - done + skipped.length, interruption };
 }
 
 // Re-check the live draft immediately before one atomic write. Keep later edits,

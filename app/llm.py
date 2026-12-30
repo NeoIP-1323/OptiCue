@@ -19,6 +19,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LLMReplyError(LLMError):
+    """The provider answered but did not return a usable completion."""
+
+
 def can_reduce_request(error: Exception) -> bool:
     """Only size and decoding failures can benefit from a smaller batch."""
     reason = str(error).casefold()
@@ -72,10 +76,25 @@ def _response_object(response):
     try:
         data = response.json()
     except ValueError as exc:
-        raise LLMError("language model returned malformed JSON") from exc
+        raise LLMReplyError("language model returned malformed JSON") from exc
     if not isinstance(data, dict):
-        raise LLMError("language model returned a malformed response")
+        raise LLMReplyError("language model returned a malformed response")
     return data
+
+
+def _chat_message(msg):
+    if not isinstance(msg, dict):
+        raise LLMReplyError("language model returned a malformed message")
+    calls = []
+    tool_calls = msg.get("tool_calls") or []
+    if not isinstance(tool_calls, list):
+        raise LLMReplyError("language model returned malformed tool calls")
+    for call in tool_calls:
+        fn = call.get("function") if isinstance(call, dict) else None
+        if not isinstance(fn, dict):
+            raise LLMReplyError("language model returned a malformed tool call")
+        calls.append({"name": fn.get("name", ""), "arguments": _parse_args(fn.get("arguments"))})
+    return {"content": msg.get("content") or "", "tool_calls": calls}
 
 
 class LLM(Protocol):
@@ -217,13 +236,8 @@ class OllamaClient:
             raise LLMError(f"Ollama returned {r.status_code}: {r.text[:300]}")
         data = _response_object(r)
         if data.get("done_reason") == "length":
-            raise LLMError("truncated output from Ollama")
-        msg = data.get("message") or {}
-        calls = []
-        for c in msg.get("tool_calls") or []:
-            fn = c.get("function") or {}
-            calls.append({"name": fn.get("name", ""), "arguments": _parse_args(fn.get("arguments"))})
-        return {"content": msg.get("content") or "", "tool_calls": calls, "done_reason": data.get("done_reason")}
+            raise LLMReplyError("truncated output from Ollama")
+        return {**_chat_message(data.get("message")), "done_reason": data.get("done_reason")}
 
     def health(self) -> dict[str, Any]:
         try:
@@ -278,15 +292,10 @@ class OpenAICompatibleClient:
             raise LLMError(f"language model returned {r.status_code}: {r.text[:300]}")
         choices = _response_object(r).get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise LLMError("language model did not return a completion")
+            raise LLMReplyError("language model did not return a completion")
         if choices[0].get("finish_reason") == "length":
-            raise LLMError("truncated output from provider")
-        msg = choices[0].get("message") or {}
-        calls = []
-        for c in msg.get("tool_calls") or []:
-            fn = c.get("function") or {}
-            calls.append({"name": fn.get("name", ""), "arguments": _parse_args(fn.get("arguments"))})
-        return {"content": msg.get("content") or "", "tool_calls": calls}
+            raise LLMReplyError("truncated output from provider")
+        return _chat_message(choices[0].get("message"))
 
     def health(self) -> dict[str, Any]:
         try:

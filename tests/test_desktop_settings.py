@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import now
-from app.llm import OllamaClient
+from app.llm import LLMError, OllamaClient
 
 
 def test_local_generation_options_are_validated_and_persisted(make_client, sample_video):
@@ -49,9 +49,62 @@ def test_editor_request_is_local_and_protected_from_generation(make_client, monk
         assert local.post(path, json=batch).json() == {"changes": changes}
         assert db.get_cues("job_edit") == []
         chat.return_value = {"content": "invalid"}
-        assert local.post(path, json=batch).status_code == 502
+        response = local.post(path, json=batch)
+        assert response.status_code == 200
+        assert response.json() == {"changes": [], "skipped_ids": [100], "retry_count": 2}
+        assert chat.call_count == 4
+        chat.side_effect = LLMError("private diagnostic")
+        assert local.post(path, json=batch).status_code == 503
+        chat.side_effect = None
         chat.return_value = {"content": '{"changes":[]}'}
         assert local.post(path, json=batch).json() == {"changes": []}
+        assert db.get_cues("job_edit") == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openai"])
+def test_editor_recovers_from_bad_model_payloads_over_http(make_client, monkeypatch, provider):
+    app = make_client(START_WORKER="false", LLM_PROVIDER=provider, LLM_MODEL="local-fixture").app
+    app.state.db.create_job({
+        "job_id": "fixture", "status": "done", "stage": "done", "percent": 100,
+        "title": "Train", "target_language": "zh-Hant", "translation_made": 1,
+        "spoken_language": "English", "created_at": now(), "updated_at": now(),
+    })
+    body = {
+        "version": "original", "instruction": "Use the formal name",
+        "lines": [{"id": i, "text": "Hi", "source": "Hi", "editable": True} for i in (20, 45)],
+    }
+    good = {"id": 45, "text": "Hello", "reason": "Greeting"}
+    calls = []
+
+    def post(url, **kwargs):
+        payload = kwargs["json"]
+        data = json.loads(payload["messages"][1]["content"])
+        ids = [row["id"] for row in data["lines"] if row["editable"]]
+        calls.append(ids)
+        if provider == "ollama":
+            assert payload["format"]["properties"]["changes"]["items"]["properties"]["id"]["enum"] == ids
+        else:
+            assert payload["response_format"] == {"type": "json_object"}
+        if len(calls) == 1:
+            content = json.dumps({"changes": [good, {"id": 20, "text": "Hi again"}]})
+        elif len(calls) == 2:
+            return httpx.Response(200, content=b"{")
+        elif len(calls) == 3:
+            content = '{"changes":[{"id":20'
+        else:
+            content = '{"changes":[]}'
+        message = {"message": {"content": content}}
+        return httpx.Response(200, json=message if provider == "ollama" else {"choices": [message]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    path = "/api/v1/jobs/fixture/assistant"
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        result = local.post(path, json=body)
+        assert result.status_code == 200
+        assert result.json() == {"changes": [good], "skipped_ids": [20], "retry_count": 2}
+        assert calls == [[20, 45], [20], [20]]
+        assert local.post(path, json=body).json() == {"changes": []}
+        assert app.state.db.get_cues("fixture") == []
 
 
 @pytest.mark.parametrize("owned,enabled,used", [

@@ -1,7 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowDown, Play, Sparkles, Undo2 } from "lucide-react";
-import { parseTime, requestEdits, selectLines, type Proposal, type Reply, type Scope } from "./assistant";
+import {
+  parseTime, requestEdits, selectLines, type Proposal, type Reply, type ReviewProgress, type ReviewResult, type Scope,
+} from "./assistant";
 import type { Draft, Version } from "./drafts";
 import { formatTimestamp } from "./logic";
 import type { CueItem } from "./types";
@@ -29,6 +31,22 @@ function time(seconds: number) {
 function count(n: number, singular: string) {
   return n + " " + singular + (n === 1 ? "" : "s");
 }
+function retryCount(n: number) {
+  return n + (n === 1 ? " retry" : " retries");
+}
+function reviewNotice({ interruption, unchecked, skipped, retries }: ReviewResult) {
+  const details = [];
+  if (interruption) {
+    details.push(/[.!?]$/.test(interruption) ? interruption : interruption + ".");
+    details.push(count(unchecked, "line") + " unchecked.");
+  }
+  if (skipped.length) {
+    const numbers = skipped.slice(0, 6).map(n => "#" + n).join(", ");
+    details.push("Skipped " + count(skipped.length, "line") + " (" + numbers + (skipped.length > 6 ? ", …" : "") + ").");
+  }
+  if (retries) details.push(retryCount(retries) + " completed.");
+  return details.join(" ");
+}
 
 export const AssistantPanel = memo(function AssistantPanel({
   hidden, cues, draft, version, language, selected, jump, busy, playhead, commit, undo,
@@ -41,7 +59,8 @@ export const AssistantPanel = memo(function AssistantPanel({
   const [automatic, setAutomatic] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [progress, setProgress] = useState<{ done: number; total: number; changes: number } | null>(null);
+  const [notice, setNotice] = useState("");
+  const [progress, setProgress] = useState<(ReviewProgress & { total: number }) | null>(null);
   const [stopping, setStopping] = useState(false);
   const run = useRef<AbortController | null>(null);
   const [review, setReview] = useState<Proposal[]>([]);
@@ -63,6 +82,7 @@ export const AssistantPanel = memo(function AssistantPanel({
     const applied = commit(changes, reverse);
     const preserved = changes.length - applied;
     setError("");
+    if (reverse) setNotice("");
     setMessage((reverse ? "Restored " : "Updated ") + count(applied, "line") + "."
       + (preserved ? " Kept newer edits on " + count(preserved, "line") + "." : ""));
     setReview([]);
@@ -75,17 +95,24 @@ export const AssistantPanel = memo(function AssistantPanel({
     busy(true);
     setError("");
     setMessage("");
+    setNotice("");
     setStopping(false);
-    setProgress({ done: 0, total, changes: 0 });
+    setProgress({ done: 0, total, changes: 0, skipped: 0, retries: 0 });
     try {
-      const proposals = await requestEdits(
+      const result = await requestEdits(
         cues, draft, version, selection.indices, instruction.trim(),
         batch => invoke<Reply>("assist_subtitles", { batch }), controller.signal,
-        (done, changes) => setProgress({ done, total, changes }),
+        status => setProgress({ ...status, total }),
       );
       if (controller.signal.aborted) return;
-      if (!proposals.length) setMessage("Checked " + count(total, "line") + ". No changes suggested.");
-      else if (automatic) apply(proposals);
+      const { proposals, interruption, unchecked } = result;
+      setNotice(reviewNotice(result));
+      if (interruption) setAutomatic(false);
+      if (!proposals.length) {
+        setMessage(unchecked
+          ? "Checked " + (total - unchecked) + " of " + count(total, "line") + ". No edits were applied."
+          : "Checked " + count(total, "line") + ". No changes suggested.");
+      } else if (automatic && !interruption) apply(proposals);
       else {
         setReview(proposals);
         setChecked(new Set(proposals.map(p => p.id)));
@@ -105,10 +132,13 @@ export const AssistantPanel = memo(function AssistantPanel({
     {progress ? <div className="se-assist-body">
       <div className="se-between"><strong>{stopping ? "Stopping…" : "Checking " + language}</strong>
         <span>{progress.done} / {progress.total}</span></div>
-      <progress value={progress.done} max={progress.total} aria-label="Lines checked"/>
+      <progress value={progress.done} max={progress.total} aria-label="Lines processed"/>
       <p role="status">{stopping
         ? "Waiting for the current batch to finish. No edits will be applied."
-        : count(progress.changes, "change") + " found. The model may be using your GPU."}</p>
+        : count(progress.changes, "change") + " found."
+          + (progress.skipped ? " Skipped " + count(progress.skipped, "line") + "." : "")
+          + (progress.retries ? " " + retryCount(progress.retries) + " completed." : "")
+          + " The model may be using your GPU."}</p>
       <button className="se-assist-cancel" disabled={stopping} onClick={() => {
         run.current?.abort();
         setStopping(true);
@@ -122,6 +152,7 @@ export const AssistantPanel = memo(function AssistantPanel({
         </button>
       </div>
       <div className="se-assist-review">
+        {notice && <p role="status">{notice}</p>}
         {review.map(p => <article key={p.id}>
           <div className="se-between">
             <label><input type="checkbox" checked={checked.has(p.id)}
@@ -151,7 +182,7 @@ export const AssistantPanel = memo(function AssistantPanel({
       <label htmlFor="se-assist-prompt">What would you like to change?</label>
       <textarea rows={4} spellCheck={false} maxLength={1200} id="se-assist-prompt" dir="auto"
         placeholder="Riku is a girl. Use 莉玖 for her name and correct her pronouns."
-        value={instruction} onChange={e => { setInstruction(e.target.value); setError(""); setMessage(""); }}/>
+        value={instruction} onChange={e => { setInstruction(e.target.value); setError(""); setMessage(""); setNotice(""); }}/>
       {!instruction && <div className="se-assist-samples">
         <button onClick={() => setInstruction("Improve the wording while keeping the original meaning and tone.")}>Improve wording</button>
         <button onClick={() => setInstruction("Shorten wordy lines without changing their meaning.")}>Shorten lines</button>
@@ -184,6 +215,7 @@ export const AssistantPanel = memo(function AssistantPanel({
       </button>
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
+      {notice && <p role="status">{notice}</p>}
       {undo.length > 0 && <button className="se-assist-undo" onClick={() => apply(undo, true)}>
         <Undo2/>Undo last AI edit
       </button>}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { commitEdits, parseTime, requestEdits, selectLines, type Batch } from "./assistant";
+import { commitEdits, parseTime, requestEdits, selectLines, type Batch, type Reply } from "./assistant";
 import { applyDraft, readDraft, setDraftText, splitLine, type Draft } from "./drafts";
 import type { CueItem } from "./types";
 
@@ -10,9 +10,10 @@ const every = { scope: "all" as const, selected: 1, start: 0, end: 60, protect: 
 const model = async (batch: Batch) => ({
   changes: batch.lines.filter(l => l.editable).map(l => ({ id: l.id, text: "火車 " + l.id, reason: "Localize" })),
 });
-function proposals(draft: Draft = {}, indices = [1, 2]) {
-  return requestEdits(applyDraft(generated, draft, "translated"), draft, "translated", indices, "Localize",
+async function proposals(draft: Draft = {}, indices = [1, 2]) {
+  const result = await requestEdits(applyDraft(generated, draft, "translated"), draft, "translated", indices, "Localize",
     model, new AbortController().signal, vi.fn());
+  return result.proposals;
 }
 
 describe("assistant scope", () => {
@@ -47,17 +48,23 @@ describe("assistant scope", () => {
 });
 
 describe("batch review", () => {
+  const all = generated.map((_, i) => i);
+  function review(send: (batch: Batch) => Promise<Reply>, indices = all) {
+    return requestEdits(generated, {}, "translated", indices, "Localize", send, new AbortController().signal, vi.fn());
+  }
+
   it("batches each requested line once with current source edits and read-only neighbors", async () => {
     const manual = setDraftText({}, generated[0], "original", "Next stop");
     const send = vi.fn(model), progress = vi.fn();
     const lines = applyDraft(generated, manual, "translated");
-    const edits = await requestEdits(lines, manual, "translated", lines.slice(1).map((_, i) => i + 1),
+    const result = await requestEdits(lines, manual, "translated", lines.slice(1).map((_, i) => i + 1),
       "Localize", send, new AbortController().signal, progress);
-    expect(edits.map(p => p.id)).toEqual(lines.slice(1).map(l => l.id));
+    expect(result.proposals.map(p => p.id)).toEqual(lines.slice(1).map(l => l.id));
+    expect(result).toMatchObject({ skipped: [], retries: 0, unchecked: 0 });
     expect(send).toHaveBeenCalledTimes(3);
     expect(send.mock.calls[0][0].lines[0]).toMatchObject({ editable: false, source: "Next stop" });
     expect(send.mock.calls[1][0].lines.length).toBe(12);
-    expect(progress.mock.calls).toEqual([[8, 8], [16, 16], [19, 19]]);
+    expect(progress.mock.calls).toEqual([8, 16, 19].map(done => [{ done, changes: done, skipped: 0, retries: 0 }]));
   });
 
   it("cancels outstanding work without returning partial proposals", async () => {
@@ -68,14 +75,93 @@ describe("batch review", () => {
     });
     const edits = await requestEdits(generated, {}, "original", generated.map((_, i) => i),
       "Localize", send, controller.signal, vi.fn());
-    expect(edits).toEqual([]);
+    expect(edits.proposals).toEqual([]);
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it("refuses responses for read-only neighbors", async () => {
-    await expect(requestEdits(generated, {}, "original", [1], "Localize",
-      async () => ({ changes: [{ id: 4, text: "oops", reason: "oops" }] }), new AbortController().signal, vi.fn()))
-      .rejects.toThrow("Invalid assistant edit");
+  it("rejects read-only, duplicate and malformed edits while keeping valid siblings", async () => {
+    const good = { id: 5, text: "Good", reason: "OK" };
+    const result = await review(async () => ({ changes: [
+      good, { ...good, id: 4 }, { ...good, id: 6 }, { ...good, id: 6, text: "Duplicate" },
+      { ...good, id: 7, reason: null }, { ...good, id: 8, text: "" },
+      { ...good, id: 9, text: "01:02:03.000" }, { ...good, id: 10 }, null,
+    ] } as unknown as Reply), [1, 2, 3, 4, 5, 6]);
+    expect(result.proposals.map(p => p.id)).toEqual([5, 10]);
+    expect(result.skipped).toEqual([3, 4, 5, 6]);
+    expect(result.unchecked).toBe(4);
+  });
+
+  it("retains earlier and later results, counts retries and never writes skipped lines", async () => {
+    const send = vi.fn(async (batch: Batch) => {
+      const reply = await model(batch);
+      if (reply.changes[0].id === 12) return { ...reply, skipped_ids: [15, 12], retry_count: 3 };
+      return reply;
+    });
+    const result = await review(send);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ skipped: [9, 12], unchecked: 2, retries: 3 });
+    expect(result.proposals.map(p => p.index)).toEqual(all.filter(i => i !== 8 && i !== 11));
+    const manual = setDraftText({}, generated[0], "translated", "手動");
+    const updated = commitEdits(generated, manual, "translated", result.proposals);
+    expect(updated.applied).toHaveLength(17);
+    expect(updated.draft[4]).toEqual(manual[4]);
+    expect(updated.draft[12]).toBeUndefined();
+    expect(updated.draft[15]).toBeUndefined();
+    expect(commitEdits(generated, updated.draft, "translated", updated.applied, true).draft).toEqual(manual);
+  });
+
+  it("recovers an old 502 with at most one isolated check per target and continues", async () => {
+    const send = vi.fn(async (batch: Batch) => {
+      const edit = batch.lines.filter(l => l.editable);
+      if (edit.some(l => l.id === 14)) throw "AI Assistant returned HTTP 502";
+      return model(batch);
+    });
+    const result = await review(send);
+    expect(send).toHaveBeenCalledTimes(11);
+    expect(send.mock.calls.slice(2, 10).map(([b]) => b.lines.filter(l => l.editable).map(l => l.id)))
+      .toEqual([[12], [13], [14], [15], [16], [17], [18], [19]]);
+    expect(result).toMatchObject({ skipped: [11], unchecked: 1, retries: 8 });
+    expect(result.proposals.map(p => p.index)).toEqual(all.filter(i => i !== 10));
+  });
+
+  it("cancels during an isolated fallback and discards all pending results", async () => {
+    const controller = new AbortController();
+    const send = vi.fn(async (batch: Batch) => {
+      if (batch.lines.filter(l => l.editable).length === 1) controller.abort();
+      if (batch.lines.some(l => l.id === 14)) throw new Error("HTTP 502");
+      return model(batch);
+    });
+    const result = await requestEdits(generated, {}, "original", all, "Edit", send, controller.signal, vi.fn());
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result.proposals).toEqual([]);
+  });
+
+  it("keeps previous proposals if a service outage interrupts the scan", async () => {
+    const send = vi.fn(async (batch: Batch) => {
+      if (batch.lines[0].id > 4) throw new Error("HTTP 503");
+      return model(batch);
+    });
+    const result = await review(send);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result.interruption).toContain("503");
+    expect(result.unchecked).toBe(12);
+    expect(result.proposals).toHaveLength(8);
+  });
+
+  it("keeps valid changes even if model access is lost during the server's retries", async () => {
+    const send = vi.fn(async (batch: Batch) => ({
+      ...(await model(batch)), skipped_ids: [8, 9], retry_count: 1, interrupted: true,
+    }));
+    const result = await review(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.interruption).toBeTruthy();
+    expect(result).toMatchObject({ retries: 1, unchecked: 14, skipped: [5, 6] });
+    expect(result.proposals.map(p => p.id)).toEqual([4, 5, 6, 7, 10, 11]);
+  });
+
+  it("treats an invalid response as unchecked, not as a successful no-change", async () => {
+    const result = await review(async () => null as unknown as Reply, [1, 2]);
+    expect(result).toMatchObject({ proposals: [], skipped: [2, 3], unchecked: 2 });
   });
 });
 

@@ -287,6 +287,12 @@
 .se-assist-actions { border-top: 1px solid var(--line); }
 .se-assist-actions button { padding-inline: 7px; }
 .se-assist-review { flex: 1; }
+.se-assist-review > p[role=status] {
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--base);
+  border-bottom: 1px solid var(--line);
+}
 .se-assist-review article { padding: 8px 16px 14px; content-visibility: auto; contain-intrinsic-height: auto 145px; }
 .se-assist-review article+article { border-top: 1px solid var(--line); }
 .se-assist-review article:has(:checked) { background: var(--se-warm); }
