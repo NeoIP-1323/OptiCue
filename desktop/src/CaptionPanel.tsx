@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { Check, RotateCcw } from "lucide-react";
+import { BILINGUAL_SECONDARY_SCALE } from "./ass";
 import { changeStyle, fonts, hasStyle, styleFor, type CaptionStyle, type TrackStyles } from "./captionStyles";
+import type { Version } from "./drafts";
 
 const colours = [
   ["White", "#ffffff"], ["Gold", "#ffd16c"], ["Peach", "#ff986b"],
@@ -15,12 +17,31 @@ interface Props {
   single: boolean;
   onScope: (single: boolean) => void;
   onChange: (track: TrackStyles) => void;
+  bilingualTracks?: {
+    active: Version;
+    sourceLabel: string;
+    targetLabel: string;
+    onSelect: (version: Version) => void;
+  };
 }
 
-export function CaptionPanel({ track, number, id, label, single, onScope, onChange }: Props) {
+export function CaptionPanel({ track, number, id, label, single, onScope, onChange, bilingualTracks }: Props) {
   const style = single ? styleFor(track, id) : track.base;
   const update = (patch: Partial<CaptionStyle> | null) => onChange(changeStyle(track, single ? id : null, patch));
   return <section className="se-style" aria-label="Subtitle style">
+    {bilingualTracks && (
+      <div>
+        <div className="se-between"><strong>Bilingual line</strong><span>{bilingualTracks.active === "translated" ? "Primary" : "Secondary · 72%"}</span></div>
+        <div className="se-options" role="group" aria-label="Choose bilingual line to style">
+          <button aria-pressed={bilingualTracks.active === "translated"} onClick={() => bilingualTracks.onSelect("translated")}>
+            {bilingualTracks.targetLabel}
+          </button>
+          <button aria-pressed={bilingualTracks.active === "original"} onClick={() => bilingualTracks.onSelect("original")}>
+            {bilingualTracks.sourceLabel}
+          </button>
+        </div>
+      </div>
+    )}
     <div>
       <div className="se-between"><strong>Apply to</strong><span>{label}</span></div>
       <div className="se-options" role="group" aria-label="Apply style to">
@@ -85,10 +106,19 @@ export function wrapHint(text: string, rows: number, clipped: boolean) {
   ].filter(Boolean).join(" · ");
 }
 
-export function Caption({ style, text, ratio, onWrap }: {
-  style: CaptionStyle; text: string; ratio?: number; onWrap?: (hint: string) => void;
+export function Caption({ style, text, secondaryText, secondaryStyle, ratio, onWrap }: {
+  style: CaptionStyle;
+  text: string;
+  secondaryText?: string;
+  secondaryStyle?: CaptionStyle;
+  ratio?: number;
+  onWrap?: (hint: string) => void;
 }) {
   const caption = useRef<HTMLSpanElement>(null);
+  const sub = secondaryText?.trim() ? secondaryText : undefined;
+  const subStyle = secondaryStyle ?? style;
+  const subSize = Math.max(18, Math.round(subStyle.size * BILINGUAL_SECONDARY_SCALE));
+  const fullText = sub !== undefined ? `${text}\n${sub}` : text;
   useLayoutEffect(() => {
     const box = caption.current;
     const picture = box?.parentElement;
@@ -102,14 +132,17 @@ export function Caption({ style, text, ratio, onWrap }: {
       if (!line || !frame.width || !frame.height) return;
       const clipped = bounds.top < frame.top - 1 || bounds.bottom > frame.bottom + 1
         || box.scrollWidth > box.clientWidth + 1;
-      onWrap(wrapHint(text, Math.round(bounds.height / line), clipped));
+      onWrap(wrapHint(fullText, Math.round(bounds.height / line), clipped));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(picture);
     observer.observe(box);
     measure();
     return () => observer.disconnect();
-  }, [onWrap, text, ratio, style.font, style.size, style.bold, style.backing, style.position]);
+  }, [
+    onWrap, fullText, ratio, style.font, style.size, style.bold, style.backing, style.position,
+    subStyle.font, subSize, subStyle.bold, subStyle.backing,
+  ]);
   // Match object-fit: contain so captions stay inside the picture on portrait
   // clips and on wide screens with letterboxing. ASS also uses a 720px canvas.
   return <span className="se-picture" style={ratio ? {
@@ -126,6 +159,19 @@ export function Caption({ style, text, ratio, onWrap }: {
         background: style.backing ? "#101425cc" : undefined,
         padding: style.backing ? ".06em .18em" : undefined,
       }}>{text}</span>
+      {sub !== undefined && <>
+        {"\n"}
+        <span className="se-caption-secondary" style={{
+          fontFamily: `"${subStyle.font}", "Microsoft JhengHei", "Yu Gothic UI", sans-serif`,
+          fontSize: `${subSize / 7.2}cqh`,
+          fontWeight: subStyle.bold ? 600 : 400,
+          color: subStyle.colour,
+          opacity: subStyle.colour === style.colour ? 0.88 : 1,
+          WebkitTextStroke: subStyle.outline ? ".1em #101425" : undefined,
+          background: subStyle.backing ? "#101425cc" : undefined,
+          padding: subStyle.backing ? ".06em .18em" : undefined,
+        }}>{sub}</span>
+      </>}
     </span>
   </span>;
 }

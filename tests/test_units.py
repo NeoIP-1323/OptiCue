@@ -1,6 +1,6 @@
 from app.candidates import find_candidates
 from app.cues import build_cues
-from app.export import to_srt, to_vtt
+from app.export import to_bilingual_srt, to_bilingual_vtt, to_srt, to_vtt
 from app.languages import normalize_target, same_language
 from app.phonetic import similarity, sound_similarity
 from app.progress import percent_for, plan_stages
@@ -34,13 +34,17 @@ def test_cue_builder_times_long_lines_and_limits_length():
 
 
 def test_exports_keep_timestamps_and_line_breaks():
-    cues = [{"id": 1, "start": 1.0, "end": 2.5, "corrected_text": "Line one\nLine two"}]
+    cues = [{"id": 1, "start": 1.0, "end": 2.5, "corrected_text": "Line one\nLine two", "translated_text": "第一行"}]
     srt = to_srt(cues, "corrected_text")
     vtt = to_vtt(cues, "corrected_text")
+    bi_srt = to_bilingual_srt(cues)
+    bi_vtt = to_bilingual_vtt(cues)
     assert "00:00:01,000 --> 00:00:02,500" in srt
     assert "Line one\nLine two" in srt
     assert vtt.startswith("WEBVTT")
     assert "00:00:01.000 --> 00:00:02.500" in vtt
+    assert "第一行\nLine one\nLine two" in bi_srt
+    assert bi_vtt.startswith("WEBVTT") and "第一行\nLine one\nLine two" in bi_vtt
 
 
 def test_sound_similarity_catches_misheard_name():

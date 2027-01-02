@@ -3,6 +3,7 @@ import type { SplitProposal } from "./splitTiming";
 import type { CueItem } from "./types";
 
 export type Version = "original" | "translated";
+export type TrackChoice = Version | "bilingual";
 // Each track can have its own cuts. The generated cue and the other language
 // stay intact. Start times are absolute and adjacent parts share a boundary.
 interface Part { id: number; start: number; text: string; join: string }
@@ -78,6 +79,13 @@ export function cueText(cue: CueItem, version: Version): string {
   return version === "original" ? cue.corrected_text ?? cue.original_text : cue.translated_text ?? "";
 }
 
+export function bilingualText(cue: CueItem): string {
+  const primary = cueText(cue, "translated");
+  const secondary = cueText(cue, "original");
+  if (primary.trim() && secondary.trim()) return `${primary}\n${secondary}`;
+  return primary.trim() ? primary : secondary;
+}
+
 export function setDraftTexts(draft: Draft, version: Version, updates: {
   base: CueItem; text: string; assistant?: boolean;
 }[]): Draft {
@@ -96,7 +104,8 @@ export function setDraftText(draft: Draft, base: CueItem, version: Version, text
   return setDraftTexts(draft, version, [{ base, text }]);
 }
 
-export function hasEdits(draft: Draft, version: Version): boolean {
+export function hasEdits(draft: Draft, version: TrackChoice): boolean {
+  if (version === "bilingual") return hasEdits(draft, "translated") || hasEdits(draft, "original");
   return Object.values(draft).some(edit => edit[version] !== undefined || edit.parts?.[version]);
 }
 
@@ -218,12 +227,13 @@ export function undoSplit(cues: CueItem[], draft: Draft, version: Version) {
   return next;
 }
 
-export function formatSubtitles(cues: CueItem[], version: Version, format: "srt" | "vtt"): string {
+export function formatSubtitles(cues: CueItem[], version: TrackChoice, format: "srt" | "vtt"): string {
   const vtt = format === "vtt";
   const stamp = (seconds: number) => formatTimestamp(seconds).replace(",", vtt ? "." : ",");
   const blocks = cues.map((cue, i) => {
     const index = vtt ? "" : `${i + 1}\n`;
-    const text = cueText(cue, version).replace(/\r\n?/g, "\n");
+    const raw = version === "bilingual" ? bilingualText(cue) : cueText(cue, version);
+    const text = raw.replace(/\r\n?/g, "\n");
     return `${index}${stamp(cue.start)} --> ${stamp(cue.end)}\n${text}\n`;
   });
   return (vtt ? "WEBVTT\n\n" : "") + blocks.join("\n");

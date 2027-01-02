@@ -73,4 +73,14 @@ describe("edited subtitle export", () => {
     expect(formatSubtitles([], "translated", "vtt")).toBe("WEBVTT\n\n");
     expect(formatSubtitles([], "original", "srt")).toBe("");
   });
+
+  it("exports paired bilingual SRT and WebVTT with translated line above original line", () => {
+    const edited = applyDraft(cues, { 3: { original: "ひかり号" }, 7: { translated: "去下一站" } }, "translated");
+    expect(formatSubtitles(edited, "bilingual", "srt")).toBe(
+      "1\n00:00:00,420 --> 00:00:01,000\n光號\nひかり号\n\n2\n01:00:00,000 --> 01:00:02,125\n去下一站\n行こう\n",
+    );
+    expect(formatSubtitles(edited, "bilingual", "vtt")).toBe(
+      "WEBVTT\n\n00:00:00.420 --> 00:00:01.000\n光號\nひかり号\n\n01:00:00.000 --> 01:00:02.125\n去下一站\n行こう\n",
+    );
+  });
 });

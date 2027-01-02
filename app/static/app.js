@@ -397,6 +397,8 @@ async function renderResults(job) {
   const version = job.planned_stages?.includes("converting-script") ? "converted" : "translated";
   if (d.translated_srt) links += '<a class="button" href="' + d.translated_srt + '">Download ' + version + ' subtitle (SRT)</a>';
   if (d.translated_vtt) links += '<a class="button" href="' + d.translated_vtt + '">Download ' + version + ' subtitle (VTT)</a>';
+  if (d.bilingual_srt) links += '<a class="button" href="' + d.bilingual_srt + '">Download bilingual subtitle (SRT)</a>';
+  if (d.bilingual_vtt) links += '<a class="button" href="' + d.bilingual_vtt + '">Download bilingual subtitle (VTT)</a>';
   if (d.original_srt) links += '<a class="button" href="' + d.original_srt + '">Download original-language subtitle (SRT)</a>';
   if (d.original_vtt) links += '<a class="button" href="' + d.original_vtt + '">Download original-language subtitle (VTT)</a>';
   if (!d.translated_srt && job.translation_skip_reason) links += '<span class="muted">No translation: ' + esc(job.translation_skip_reason) + "</span>";

@@ -78,7 +78,7 @@ Use a single track with non-overlapping lines, up to 16 MiB. Save it as UTF-8 or
 
 ![OptiCue editor with the fourth subtitle selected, video and text on the left, and timed lines on the right](screenshots/preview-and-edit.jpg)
 
-For translated jobs, select the language to edit in the top bar. Choose a line under **Subtitle lines**, use **Loop line** to replay it and edit the text below the player. OptiCue saves edits as a local draft. Export a file to use those edits in another player.
+For translated jobs, select the target language, the source language or **Target + Source** (bilingual) in the top bar. In bilingual mode, the translated line appears above a smaller source line on the video, and the track switch above the editor box or inside **Aa Style** selects which track to edit or style. Choose a line under **Subtitle lines**, use **Loop line** to replay it and edit the text below the player. OptiCue saves edits as a local draft. Export a file to use those edits in another player.
 
 - **Review warnings.** If OptiCue flagged lines, select **Needs review**. Listen to each line, correct it if necessary and choose **Mark reviewed**. Use **Reviewed** to revisit it.
 - **Split a line.** Place the cursor before the first word of the next subtitle and press **Ctrl+Enter** or select **Split at cursor**. OptiCue uses the word's start time when available. For an estimated split, adjust the slider or select **Use playhead**, then **Confirm split**. **Undo split** rejoins the last pair.
@@ -96,6 +96,6 @@ The assistant uses the current draft and any saved job context. It skips transcr
 
 ## Export
 
-Check the active track, choose a format and select **Export**. SRT and VTT save text and timing. **ASS · Styled** also saves appearance and requires a compatible player and fonts. OptiCue suggests a separate filename for imported subtitles, such as `interview_edited.srt`.
+Check the active track (including **Target + Source** for paired bilingual subtitles on translated jobs), choose a format and select **Export**. SRT and VTT save text and timing. **ASS · Styled** also saves appearance—including the scaled secondary line in bilingual mode—and requires a compatible player and fonts. OptiCue suggests a separate filename for imported subtitles, such as `interview_edited.srt`.
 
 To set the default format and folder, open **Settings → Advanced settings → Export** and select **Save changes**. Advanced settings also include appearance, processing preferences, [models](#choose-a-language-model), notifications and diagnostics. If a service stays unavailable, open **Diagnostics → Check services** or see [maintenance and recovery](maintenance.md).

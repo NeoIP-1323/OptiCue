@@ -173,6 +173,7 @@ def test_no_title_no_translation_flow(make_client, sample_video):
     vtt = client.get(f"/api/v1/jobs/{job_id}/subtitles?format=vtt")
     assert vtt.status_code == 200 and vtt.text.startswith("WEBVTT")
     assert client.get(f"/api/v1/jobs/{job_id}/subtitles?format=srt&version=translated").status_code == 404
+    assert client.get(f"/api/v1/jobs/{job_id}/subtitles?format=srt&version=bilingual").status_code == 404
     assert client.get(f"/api/v1/jobs/{job_id}/subtitles?format=ass").status_code == 422
 
     # progress never went backwards and skipped stages were not visited
@@ -248,6 +249,10 @@ def test_translation_uses_chosen_language(make_client, sample_video):
     assert times == ttimes
     vtt = client.get(f"/api/v1/jobs/{job_id}/subtitles?format=vtt&version=translated")
     assert vtt.status_code == 200 and vtt.text.startswith("WEBVTT")
+    bi = client.get(f"/api/v1/jobs/{job_id}/subtitles?format=srt&version=bilingual")
+    assert bi.status_code == 200
+    assert "克勞德" in bi.text and "We go to Midgar now." in bi.text
+    assert job["downloads"]["bilingual_srt"].endswith("version=bilingual")
 
 
 def test_same_language_skips_translation(make_client, sample_video):
