@@ -75,6 +75,13 @@ def test_ffmpeg_requires_matching_pair_and_only_changes_child_path(project, monk
     assert len(spawned) == 1
 
 
+def test_a_different_language_model_does_not_block_startup(project, monkeypatch):
+    monkeypatch.setattr(launcher, "port_open", lambda _: True)
+    monkeypatch.setattr(launcher, "wait_until", lambda *_: True)
+    monkeypatch.setattr(launcher, "ollama_has_model", lambda: False)
+    assert launcher.ensure_ollama() is None
+
+
 def test_running_services_need_no_local_executables(project, monkeypatch):
     monkeypatch.setattr(launcher, "port_open", lambda _: True)
     monkeypatch.setattr(launcher, "wait_until", lambda *_: True)

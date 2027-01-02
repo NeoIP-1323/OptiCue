@@ -101,6 +101,7 @@ class Database:
                 "audio_track_count": "INTEGER",
                 "audio_fingerprint": "TEXT",
                 "work_progress": "TEXT",
+                "llm_model": "TEXT",
             }.items():
                 if name not in cols:
                     self._conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {sql_type}")

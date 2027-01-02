@@ -121,4 +121,17 @@ Send 1–8 editable lines and up to 12 lines total. Use unique positive integer 
 | GET | `/languages` | Language codes and speech hints. A null `speech_hints` value means support is unknown. |
 | GET | `/monitor` | Quality signal, target, control action and log. The `limit` parameter accepts 1–500 and defaults to 50. |
 
+## Choose a language model
+
+These routes accept loopback requests only. Model selection requires the Ollama provider. With an OpenAI-compatible endpoint, set `LLM_MODEL` in `.env`.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/models` | The `current` model ID, available `models`, import progress in `task` and the read-only `speech` model. |
+| POST | `/models/select` | Send JSON with the `id` of a listed model. Installed models switch immediately. A new GGUF file is imported in the background. |
+
+Poll `/models` until `task.state` is `done` or `failed`. The previous model stays active if an import fails. Selection returns `409` while a job is queued or running, during another import or when a file cannot be used. See the [supported files](user-guide.md#choose-a-language-model).
+
+## Speech service
+
 The [Cohere speech service](../speech_server/cohere_server.py) runs separately on port `8101` in the desktop setup. It exposes `GET /health`, `POST /transcribe` with multipart `audio` and optional `language`, and `POST /release` to unload the model.

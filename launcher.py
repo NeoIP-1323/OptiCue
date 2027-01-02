@@ -206,9 +206,11 @@ def ensure_ollama() -> str | None:
         if not wait_until(ollama_ready, proc, 60, "Ollama"):
             return "Ollama background server did not start on port 11434.\nSee logs/launcher.log and logs/ollama.log."
         log("Ollama background server is ready.")
-    if not ollama_has_model():
-        return "Ollama is running, but the model " + OLLAMA_MODEL + " is not installed.\nThe launcher does not download models."
-    log("Ollama model " + OLLAMA_MODEL + " is available.")
+    if ollama_has_model():
+        log("Ollama model " + OLLAMA_MODEL + " is available.")
+    else:
+        # Another model may be selected. The API checks that one before translating.
+        log("Default model " + OLLAMA_MODEL + " is not installed. Continuing with the saved model choice.")
     return None
 
 

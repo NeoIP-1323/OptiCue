@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+### Language model
+
+- Advanced users can choose another translation and review model under **Advanced settings → Models**. Select one already installed in Ollama or add a single GGUF file to `models\llm`. [How to choose a model](docs/user-guide.md#choose-a-language-model)
+- A resumed job keeps the model it started with. Transcription continues to use Cohere Transcribe.
+
 ## 2.2.1
 
 ### Third-party notices

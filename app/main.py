@@ -17,6 +17,7 @@ import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .embedded import EmbeddedError, probe_subtitles, selected_audio_track, selected_track
@@ -30,6 +31,7 @@ from .export import to_srt, to_vtt
 from .languages import LANGUAGES, chinese_conversion, normalize_requested_spoken, normalize_target, same_language
 from .llm import LLMError, OllamaClient, OpenAICompatibleClient
 from .lookup import WikipediaLookup
+from .model_library import ModelError, ModelLibrary
 from .pipeline import Pipeline, Worker
 from . import cancellation
 from .progress import STAGE_LABELS, plan_stages
@@ -64,11 +66,14 @@ def build_components(settings: Settings):
 
 
 
-def _check_translation_model(settings: Settings) -> None:
+class ModelChoice(BaseModel):
+    id: str = Field(min_length=1, max_length=1024)
+
+
+def _check_translation_model(settings: Settings, model: str) -> None:
     """Check the configured provider without loading a model or sending dialogue."""
     if settings.llm_provider == "fake":
         return
-    model = settings.llm_model
     if not model:
         raise HTTPException(503, "Set LLM_MODEL in .env and restart the subtitle service, or choose No translation.")
     compatible = settings.llm_provider == "openai"
@@ -99,7 +104,7 @@ def _check_translation_model(settings: Settings) -> None:
         elif any(isinstance(name, str) and name.removesuffix(":latest") == model.removesuffix(":latest")
                  for name in (item.get("model"), item.get("name"))):
             return
-    raise HTTPException(503, "The selected language model is missing. Install it or check LLM_MODEL and restart the subtitle service.")
+    raise HTTPException(503, f"The language model {model} is missing. Choose another in Advanced settings, or check LLM_MODEL and restart the subtitle service.")
 
 
 def _client_is_localhost(request: Request) -> bool:
@@ -202,6 +207,8 @@ def _attach_word_times(data_dir: Path, job_id: str, cues: list[dict[str, Any]]) 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    # Apply the saved model before any client or interrupted job reads the settings.
+    library = ModelLibrary(settings)
     db = Database(settings.db_path)
     speech, llm, lookup = build_components(settings)
     pipeline = Pipeline(settings, db, speech, llm, lookup)
@@ -221,12 +228,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # with the entire job, including speech inference and model cleanup.
     model_lock = threading.Lock()
 
+    def use_model(name: str | None = None) -> None:
+        # Every inference caller holds model_lock, so a new choice never reaches
+        # a running job. Jobs keep the model they were created with.
+        if isinstance(llm, (OllamaClient, OpenAICompatibleClient)):
+            llm.model = name or settings.llm_model
+
     @contextmanager
     def generation_context(job):
         while not model_lock.acquire(timeout=0.1):
             cancellation.check()
         try:
             cancellation.check()
+            use_model(job.get("llm_model"))
             before = getattr(llm, "request_count", 0)
             try:
                 yield
@@ -242,6 +256,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not model_lock.acquire(blocking=False):
             raise HTTPException(409, "Local AI is busy. Wait for the current task to finish, then try again.")
         try:
+            use_model()
             yield
         finally:
             model_lock.release()
@@ -253,6 +268,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = db
     app.state.pipeline = pipeline
     app.state.worker = worker
+    app.state.library = library
 
     @app.on_event("startup")
     def _startup() -> None:
@@ -291,6 +307,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "ffmpeg_ready": shutil.which("ffmpeg") is not None,
             "ffprobe_ready": shutil.which("ffprobe") is not None,
         }
+
+    def _require_local_models(request: Request) -> None:
+        if not _client_is_localhost(request):
+            raise HTTPException(403, "Models can only be managed from the local desktop.")
+
+    def _models_view() -> dict[str, Any]:
+        info = speech.health(timeout=0.75) if isinstance(speech, HttpSpeechClient) else {}
+        return {**library.describe(), "speech": {
+            "model": info.get("model"), "loaded": info.get("loaded"), "reachable": bool(info.get("reachable")),
+        }}
+
+    @app.get("/api/v1/models")
+    def list_models(request: Request) -> dict[str, Any]:
+        _require_local_models(request)
+        return _models_view()
+
+    @app.post("/api/v1/models/select")
+    def select_model(choice: ModelChoice, request: Request) -> dict[str, Any]:
+        """Switch to an installed model, or import a GGUF file in the background."""
+        _require_local_models(request)
+        if db.queued_jobs() or db.unfinished_running():
+            raise HTTPException(409, "Wait for the current job to finish before changing the model.")
+        try:
+            library.select(choice.id)
+        except ModelError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return _models_view()
 
     @app.get("/api/v1/languages")
     def languages() -> dict[str, Any]:
@@ -414,9 +457,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             convert_script=chinese_conversion(target, requested_spoken),
             audio_preprocessing=audio_preprocessing,
         )
+        # One snapshot for the check and the saved job. A model import can finish in between.
+        llm_model = settings.llm_model
         if "translating" in stages:
             try:
-                await run_in_threadpool(_check_translation_model, settings)
+                await run_in_threadpool(_check_translation_model, settings, llm_model)
             except HTTPException:
                 if not local:
                     _discard_upload(media)
@@ -448,6 +493,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "research_enabled": int(research_enabled),
             "review_mode": review_mode,
             "release_models": int(release_models and _client_is_localhost(request)),
+            "llm_model": llm_model or None,
             "planned_stages": json.dumps(stages),
             "created_at": stamp,
             "updated_at": stamp,
@@ -486,7 +532,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "audio_track_count": job.get("audio_track_count"),
             "audio_fingerprint": job.get("audio_fingerprint"),
             "work_progress": json.loads(job["work_progress"]) if job.get("work_progress") else None,
-            "language_model": settings.llm_model or settings.llm_provider,
+            "language_model": job.get("llm_model") or settings.llm_model or settings.llm_provider,
             "requested_spoken_language": job.get("requested_spoken_language") or "auto",
             "planned_stages": stages,
             "audio_preprocessing": bool(job["audio_preprocessing"]),
@@ -562,7 +608,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (ValueError, EmbeddedError) as exc:
             raise HTTPException(409, str(exc)) from exc
         if "translating" in json.loads(job["planned_stages"] or "[]"):
-            _check_translation_model(settings)
+            _check_translation_model(settings, job.get("llm_model") or settings.llm_model)
         try:
             queued = pipeline.retry(job)
         except TimeoutError as exc:
