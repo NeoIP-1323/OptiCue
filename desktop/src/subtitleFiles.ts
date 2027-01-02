@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { formatAss } from "./ass";
 import { readStyles, type JobStyles } from "./captionStyles";
-import { applyDraft, cueText, formatSubtitles, hasEdits, type Draft, type Version } from "./drafts";
+import { applyDraft, cueText, formatSubtitles, hasEdits, type Draft, type TrackChoice, type Version } from "./drafts";
 import { suggestedSubtitleFilename } from "./logic";
 import { readPreferences, type Preferences } from "./preferences";
 import type { CueItem, JobView, LanguageOption, MediaFileInfo } from "./types";
@@ -17,9 +17,9 @@ export function languageLabel(code: string | null | undefined, languages: Langua
   return languages.find(option => option.code === code)?.name ?? code;
 }
 
-export function exportDestination(job: JobView, media: MediaFileInfo, version: Version,
+export function exportDestination(job: JobView, media: MediaFileInfo, version: TrackChoice,
   format: Format, prefs: Preferences, importedName?: string) {
-  const language = version === "translated" ? job.target_language : job.spoken_language;
+  const language = version === "original" ? job.spoken_language : job.target_language;
   const suffix = language && language !== "none" && language !== "auto" && /^[a-zA-Z]{2,3}(-[a-zA-Z]+)*$/.test(language)
     ? "." + language : "";
   const base = suggestedSubtitleFilename(media, null, version, format);
@@ -41,33 +41,43 @@ async function afterExport(path: string, openFolder: boolean) {
 // Both windows export the same track, including edits. Unedited files stay byte-for-byte
 // identical to the service's export and remain available if the cue list failed to load.
 export async function saveSubtitles(
-  job: JobView, media: MediaFileInfo, version: Version, format: Format,
+  job: JobView, media: MediaFileInfo, version: TrackChoice, format: Format,
   cues: CueItem[], draft: Draft, styles?: JobStyles, importedName?: string,
 ): Promise<string | null> {
+  const bilingual = version === "bilingual";
+  const timelineVersion: Version = bilingual ? "translated" : version;
   const downloadPath = format === "ass" || importedName ? undefined : job.downloads?.[`${version}_${format}`];
-  if (!importedName && format !== "ass" && !downloadPath) throw new Error("This subtitle file isn't available yet.");
+  const synthesizeBilingual = bilingual && !downloadPath && cues.length > 0;
+  if (!importedName && format !== "ass" && !downloadPath && !synthesizeBilingual) {
+    throw new Error("This subtitle file isn't available yet.");
+  }
   let text: string | undefined;
-  if (importedName || hasEdits(draft, version) || format === "ass") {
+  if (importedName || synthesizeBilingual || hasEdits(draft, version) || format === "ass") {
     if (!cues.length) throw new Error("Couldn't load every edited line. Reopen the editor and try again.");
-    const edited = applyDraft(cues, draft, version);
+    const edited = applyDraft(cues, draft, timelineVersion);
     const ids = new Set(edited.map(c => c.id));
     for (const [id, pair] of Object.entries(draft)) {
-      if (pair.parts?.[version]?.some(part => !ids.has(part.id))
-        || (pair[version] !== undefined && !ids.has(Number(id)))) {
+      if (pair.parts?.[timelineVersion]?.some(part => !ids.has(part.id))
+        || (pair[timelineVersion] !== undefined && !ids.has(Number(id)))) {
         throw new Error("Couldn't load every edited line. Try reopening the editor.");
       }
     }
+    const checkedTracks: Version[] = bilingual ? ["translated", "original"] : [version];
     for (const [index, cue] of edited.entries()) {
-      if (cueText(cue, version).split(/\r\n?|\n/).some(line => !line.trim())) {
-        const number = cue.source_id === undefined ? cue.id : index + 1;
-        throw new Error(`Remove the empty line in subtitle #${number} before exporting.`);
+      for (const track of checkedTracks) {
+        if (cueText(cue, track).split(/\r\n?|\n/).some(line => !line.trim())) {
+          const number = cue.source_id === undefined ? cue.id : index + 1;
+          throw new Error(`Remove the empty line in subtitle #${number} before exporting.`);
+        }
       }
     }
     if (format === "ass") {
       const jobStyles = styles ?? readStyles(job.job_id);
       const { width, height, duration } = { ...job.quality?.speech, ...job.speech_info, ...job.quality?.media };
       const ratio = jobStyles.aspectRatio ?? (width && height ? width / height : undefined);
-      text = formatAss(edited, version, jobStyles[version], ratio, duration);
+      text = bilingual
+        ? formatAss(edited, "bilingual", jobStyles.translated, ratio, duration, jobStyles.original)
+        : formatAss(edited, version, jobStyles[version], ratio, duration);
     } else {
       text = formatSubtitles(edited, version, format);
     }

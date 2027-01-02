@@ -5,7 +5,7 @@ import { SubtitleEditor } from "./SubtitleEditor";
 import { WindowBar } from "./WindowBar";
 import { commitEdits, type Proposal } from "./assistant";
 import { changeStyle, readStyles, writeStyles, type TrackStyles } from "./captionStyles";
-import { applyDraft, lastSplit, readDraft, setDraftText, splitLine, undoSplit, writeDraft, type Draft, type Version } from "./drafts";
+import { applyDraft, lastSplit, readDraft, setDraftText, splitLine, undoSplit, writeDraft, type Draft, type TrackChoice, type Version } from "./drafts";
 import type { SplitProposal } from "./splitTiming";
 import { languageLabel, saveSubtitles, type Format } from "./subtitleFiles";
 import { parseSubtitleFile, type ImportedTrack, type SubtitleFile } from "./subtitleImport";
@@ -54,9 +54,11 @@ export function EditorWindow({ jobId }: { jobId: string }) {
   const [unsaved, setUnsaved] = useState(false);
   const [styles, setStyles] = useState(() => readStyles(jobId));
   const [styleUnsaved, setStyleUnsaved] = useState(false);
-  const [track, setTrack] = useState<Version | null>(null);
+  const [track, setTrack] = useState<TrackChoice | null>(null);
+  const [editFocus, setEditFocus] = useState<Version>("translated");
   const [lastAI, setLastAI] = useState<Record<Version, Proposal[]>>({ original: [], translated: [] });
-  const version = track ?? (data?.job.translation_made ? "translated" : "original");
+  const trackChoice: TrackChoice = track ?? (data?.job.translation_made ? "translated" : "original");
+  const version: Version = trackChoice === "bilingual" ? editFocus : trackChoice;
   const cues = useMemo(() => applyDraft(data?.cues ?? [], draft, version), [data, draft, version]);
   const originals = useMemo(() => applyDraft(data?.cues ?? [], draft, version, false), [data, draft, version]);
   const last = useMemo(() => lastSplit(draft, version), [draft, version]);
@@ -125,9 +127,9 @@ export function EditorWindow({ jobId }: { jobId: string }) {
       setStyleUnsaved(true);
     }
   };
-  const download = async (version: Version, format: Format, aspectRatio?: number) => {
+  const download = async (exportTrack: TrackChoice, format: Format, aspectRatio?: number) => {
     try {
-      const path = await saveSubtitles(job, media, version, format, data.cues, current.current,
+      const path = await saveSubtitles(job, media, exportTrack, format, data.cues, current.current,
         { ...styles, aspectRatio: aspectRatio ?? styles.aspectRatio }, imported?.name);
       if (path) setNotice(`Saved to ${path}`);
     } catch (reason) {
@@ -162,7 +164,18 @@ export function EditorWindow({ jobId }: { jobId: string }) {
     }}
     cues={cues} originalCues={originals}
     assistant={{ draft, commit: commitAI, undo: lastAI[version] }}
-    version={version} onVersion={next => { setTrack(next); setNotice(""); }}
+    version={version}
+    trackChoice={trackChoice}
+    onTrackChoice={next => {
+      setTrack(next);
+      if (next !== "bilingual") setEditFocus(next);
+      setNotice("");
+    }}
+    onVersion={next => {
+      if (trackChoice === "bilingual") setEditFocus(next);
+      else setTrack(next);
+      setNotice("");
+    }}
     onSplit={split} onUndo={undo} undoIndex={last ? cues.findIndex(c => c.id === last.left) : -1}
     translated={Boolean(job.translation_made)}
     sourceLabel={imported ? "Imported " + imported.format.toUpperCase()

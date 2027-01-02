@@ -87,7 +87,7 @@ For jobs created with `local_path`, these three POST operations require loopback
 | GET | `/jobs/{job_id}/background` | Saved research or the reason it was skipped. Returns `404` until available. |
 | GET | `/jobs/{job_id}/corrections` | Accepted changes, source flags and translation flags. |
 | GET | `/jobs/{job_id}/cues` | Timed lines. Add `?include_words=true` for measured word timings where available. |
-| GET | `/jobs/{job_id}/subtitles` | Set `format=srt` or `vtt` and `version=original` or `translated`. Defaults to the source SRT. |
+| GET | `/jobs/{job_id}/subtitles` | Set `format=srt` or `vtt` and `version=original`, `translated` or `bilingual`. Defaults to the source SRT. |
 
 Wait for `status=done` and `percent=100` before downloading. Early requests return `409`. Both `original` and its alias `corrected` export the corrected source. A missing translation returns `404`. Desktop edits and styled ASS exports stay in the editor.
 

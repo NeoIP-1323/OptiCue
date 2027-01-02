@@ -1,9 +1,10 @@
 import { styleFor, type CaptionStyle, type TrackStyles } from "./captionStyles";
-import { cueText, type Version } from "./drafts";
+import { cueText, type TrackChoice } from "./drafts";
 import type { CueItem } from "./types";
 
 const HEIGHT = 720;
 const ALIGNMENT = { bottom: 2, centre: 5, top: 8 };
+export const BILINGUAL_SECONDARY_SCALE = 0.72;
 
 function centiseconds(seconds: number): number {
   // Keep half-way millisecond values such as 1.005 on the right side of rounding.
@@ -42,19 +43,41 @@ function styleFields(s: CaptionStyle, width: number): string {
   ].join(",");
 }
 
-export function formatAss(cues: CueItem[], version: Version, styles: TrackStyles, aspectRatio?: number, duration?: number): string {
+export function formatAss(
+  cues: CueItem[], version: TrackChoice, styles: TrackStyles,
+  aspectRatio?: number, duration?: number, secondaryStyles?: TrackStyles,
+): string {
   const scaled = Math.round((aspectRatio ?? 16 / 9) * HEIGHT);
   const width = Number.isSafeInteger(scaled) && scaled > 0 && scaled <= 2147483647 ? scaled : 1280;
+  const bilingual = version === "bilingual";
+  const secondaryTrack = secondaryStyles ?? styles;
   const names = new Map<string, string>();
-  function nameFor(style: CaptionStyle): string {
+  function nameFor(style: CaptionStyle, preferred?: string): string {
     const fields = styleFields(style, width);
     const known = names.get(fields);
     if (known) return known;
-    const name = names.size === 0 ? "Default" : "LineStyle" + names.size;
+    const taken = new Set(names.values());
+    let name: string;
+    if (names.size === 0) {
+      name = "Default";
+    } else if (preferred && !taken.has(preferred)) {
+      name = preferred;
+    } else {
+      let n = names.size;
+      while (taken.has("LineStyle" + n)) n++;
+      name = "LineStyle" + n;
+    }
     names.set(fields, name);
     return name;
   }
   nameFor(styles.base);
+  if (bilingual) {
+    nameFor({
+      ...secondaryTrack.base,
+      size: Math.max(18, Math.round(secondaryTrack.base.size * BILINGUAL_SECONDARY_SCALE)),
+      position: styles.base.position,
+    }, "Secondary");
+  }
   const lastTick = duration === undefined ? Infinity : Math.floor((duration + duration * Number.EPSILON) * 100);
   let previousEnd = 0;
   const events = cues.map((cue, index) => {
@@ -71,11 +94,28 @@ export function formatAss(cues: CueItem[], version: Version, styles: TrackStyles
         + " or export as SRT or VTT to keep millisecond timing.");
     }
     previousEnd = end;
-    const text = assText(cueText(cue, version));
-    if (text.split("\\N").some(line => !line.trim())) {
-      throw new Error("Remove the empty line in subtitle #" + (index + 1) + " before exporting.");
+    const primaryStyle = styleFor(styles, cue.id);
+    const style = nameFor(primaryStyle);
+    let text: string;
+    if (bilingual) {
+      const primary = assText(cueText(cue, "translated"));
+      const secondary = assText(cueText(cue, "original"));
+      if (primary.split("\\N").some(line => !line.trim()) || secondary.split("\\N").some(line => !line.trim())) {
+        throw new Error("Remove the empty line in subtitle #" + (index + 1) + " before exporting.");
+      }
+      const secBase = styleFor(secondaryTrack, cue.id);
+      const secStyle = nameFor({
+        ...secBase,
+        size: Math.max(18, Math.round(secBase.size * BILINGUAL_SECONDARY_SCALE)),
+        position: primaryStyle.position,
+      }, "Secondary");
+      text = primary + "\\N{\\r" + secStyle + "}" + secondary;
+    } else {
+      text = assText(cueText(cue, version));
+      if (text.split("\\N").some(line => !line.trim())) {
+        throw new Error("Remove the empty line in subtitle #" + (index + 1) + " before exporting.");
+      }
     }
-    const style = nameFor(styleFor(styles, cue.id));
     return "Dialogue: 0," + timestamp(start) + "," + timestamp(end) + "," + style
       + ",,0,0,0,," + text;
   });

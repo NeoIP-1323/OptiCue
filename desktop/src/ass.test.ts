@@ -69,4 +69,21 @@ describe("styled ASS export", () => {
     expect(file).toContain(",,\\{\\pos(0,0)\\}C:\\\u2060new\\Here, text\\NDialogue: fake\r\n");
     expect(file).not.toContain("\u0000");
   });
+
+  it("exports bilingual ASS with scaled Secondary style and checks empty lines on both tracks", () => {
+    const primaryTrack: TrackStyles = {
+      base: { font: "Microsoft JhengHei", size: 40, colour: "#ffffff", bold: true, outline: true, backing: false, position: "bottom" },
+      lines: {},
+    };
+    const secondaryTrack: TrackStyles = {
+      base: { font: "Yu Gothic UI", size: 40, colour: "#ffd16c", bold: false, outline: true, backing: false, position: "top" },
+      lines: {},
+    };
+    const file = formatAss(cues, "bilingual", primaryTrack, 16 / 9, undefined, secondaryTrack);
+    expect(file).toContain("Style: Default,Microsoft JhengHei,40,&H00FFFFFF,");
+    // Secondary line scales 40px -> 29px (72%) and aligns with primary position (bottom = 2)
+    expect(file).toContain("Style: Secondary,Yu Gothic UI,29,&H006CD1FF,");
+    expect(file).toContain("Dialogue: 0,0:00:00.42,0:00:01.01,Default,,0,0,0,,光號\\N{\\rSecondary}ひかり\r\n");
+    expect(() => formatAss([{ ...cues[0], corrected_text: "あ\n\nい" }], "bilingual", primaryTrack)).toThrow(/empty line/);
+  });
 });

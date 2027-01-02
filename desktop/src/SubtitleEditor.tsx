@@ -7,7 +7,7 @@ import { AssistantPanel, type AssistantEdits } from "./AssistantPanel";
 import { WindowBar } from "./WindowBar";
 import { Caption, CaptionPanel } from "./CaptionPanel";
 import { hasStyle, styleFor, type JobStyles, type TrackStyles } from "./captionStyles";
-import { cueText, type Version } from "./drafts";
+import { cueText, type TrackChoice, type Version } from "./drafts";
 import { formatTimestamp } from "./logic";
 import { selectNativeAudio, syncPreviewAudio, type AudioSelection } from "./previewAudio";
 import { splitProposal, type SplitProposal } from "./splitTiming";
@@ -34,9 +34,11 @@ interface EditorProps {
   onClose: () => void;
   version: Version;
   onVersion: (version: Version) => void;
+  trackChoice?: TrackChoice;
+  onTrackChoice?: (track: TrackChoice) => void;
   styles: JobStyles;
   onStyleChange: (version: Version, track: TrackStyles, aspectRatio?: number) => void;
-  onExport: (version: Version, format: Format, aspectRatio?: number) => void;
+  onExport: (version: TrackChoice, format: Format, aspectRatio?: number) => void;
   onSplit: (line: CueItem, proposal: SplitProposal) => boolean;
   onUndo: () => void;
   undoIndex: number;
@@ -179,7 +181,7 @@ export const CueList = memo(function CueList({
 export function SubtitleEditor({
   jobId, checks,
   filename, importedFormat, mediaUrl, audioSelection, cues, originalCues, assistant, translated, sourceLabel, targetLabel,
-  onChange, onClose, onExport, notice, styles, onStyleChange, version, onVersion, onSplit, onUndo, undoIndex,
+  onChange, onClose, onExport, notice, styles, onStyleChange, version, onVersion, trackChoice, onTrackChoice, onSplit, onUndo, undoIndex,
 }: EditorProps) {
   const video = useRef<HTMLVideoElement>(null);
   const sound = useRef<HTMLAudioElement>(null);
@@ -199,8 +201,13 @@ export function SubtitleEditor({
   const [single, setSingle] = useState(false);
   const [ratio, setRatio] = useState<number>();
   const [wrap, setWrap] = useState("");
+  const activeTrackChoice: TrackChoice = translated ? (trackChoice ?? version) : "original";
+  const bilingual = translated && activeTrackChoice === "bilingual";
   const track = styles[version];
-  const styled = useMemo(() => hasStyle(track), [track]);
+  const styled = useMemo(
+    () => bilingual ? hasStyle(styles.translated) || hasStyle(styles.original) : hasStyle(track),
+    [bilingual, styles.original, styles.translated, track],
+  );
   const [chosenFormat, setFormat] = useState<Format | null>(null);
   const preferredFormat = usePreferences().format;
   const format = chosenFormat ?? (styled ? "ass" : importedFormat ?? preferredFormat);
@@ -310,7 +317,7 @@ export function SubtitleEditor({
     setPinned(selected);
     if (canReplay && selected !== active) seek(line.start);
   }
-  function changeTrack(next: Version) {
+  function changeTrack(next: TrackChoice) {
     video.current?.pause();
     if (pinned !== null && line) seek(line.start);
     setPinned(null);
@@ -318,6 +325,14 @@ export function SubtitleEditor({
     setCursor(null);
     setReview(null);
     setFormat(null);
+    if (onTrackChoice) onTrackChoice(next);
+    else onVersion(next === "bilingual" ? "translated" : next);
+  }
+  function switchBilingualEdit(next: Version) {
+    if (next === version) return;
+    video.current?.pause();
+    setCursor(null);
+    setReview(null);
     onVersion(next);
   }
   function finishCut(index: number, seconds: number) {
@@ -349,9 +364,10 @@ export function SubtitleEditor({
         <h1 title={filename}>{filename}</h1>
         <div className="se-exports">
           {translated && (
-            <select aria-label="Subtitle track" value={version} disabled={assisting}
-              onChange={event => changeTrack(event.target.value as Version)}>
+            <select aria-label="Subtitle track" value={activeTrackChoice} disabled={assisting}
+              onChange={event => changeTrack(event.target.value as TrackChoice)}>
               <option value="translated">{targetLabel}</option>
+              <option value="bilingual">{targetLabel} + {sourceLabel}</option>
               <option value="original">{sourceLabel}</option>
             </select>
           )}
@@ -360,7 +376,7 @@ export function SubtitleEditor({
             <option value="vtt">VTT</option>
             <option value="ass">ASS · Styled</option>
           </select>
-          <button className="se-export" disabled={!cues.length} onClick={() => onExport(version, format, ratio)}>
+          <button className="se-export" disabled={!cues.length} onClick={() => onExport(activeTrackChoice, format, ratio)}>
             <Download /> Export
           </button>
         </div>
@@ -413,8 +429,18 @@ export function SubtitleEditor({
                     : playError || (!ready ? "Loading media…" : "Audio preview")}
                 </span>
               )}
-              {preview && <Caption text={cueText(preview, version)} style={styleFor(track, preview.id)}
-                ratio={ratio} onWrap={playing ? undefined : setWrap}/>}
+              {preview && (bilingual
+                ? <Caption
+                    text={cueText(preview, "translated")}
+                    style={styleFor(styles.translated, preview.id)}
+                    secondaryText={cueText(preview, "original")}
+                    secondaryStyle={styleFor(styles.original, preview.id)}
+                    ratio={ratio}
+                    onWrap={playing ? undefined : setWrap}
+                  />
+                : <Caption text={cueText(preview, version)} style={styleFor(track, preview.id)}
+                    ratio={ratio} onWrap={playing ? undefined : setWrap}/>
+              )}
             </button>
             <div className="se-controls">
               <input type="range" aria-label="Seek through media" min={0} max={duration || 1} step={0.01}
@@ -459,7 +485,17 @@ export function SubtitleEditor({
               </nav>
               <div className="se-edit">
                 <div className="se-between">
-                  <label htmlFor="se-entry">{version === "translated" ? targetLabel : sourceLabel} · #{selected + 1}</label>
+                  {bilingual ? (
+                    <div className="se-bilingual-switch" role="group" aria-label="Edit bilingual line">
+                      <button type="button" aria-pressed={version === "translated"} disabled={assisting}
+                        onClick={() => switchBilingualEdit("translated")}>{targetLabel}</button>
+                      <button type="button" aria-pressed={version === "original"} disabled={assisting}
+                        onClick={() => switchBilingualEdit("original")}>{sourceLabel}</button>
+                      <label htmlFor="se-entry">· #{selected + 1}</label>
+                    </div>
+                  ) : (
+                    <label htmlFor="se-entry">{version === "translated" ? targetLabel : sourceLabel} · #{selected + 1}</label>
+                  )}
                   <span className="se-clock">{clock(line.start, true)} – {clock(line.end, true)}</span>
                   <button className="se-restore" disabled={cueText(line, version) === cueText(initial, version)}
                     onClick={() => onChange(line.id, version, cueText(initial, version))}>
@@ -532,6 +568,12 @@ export function SubtitleEditor({
             sourceLabel={sourceLabel} targetLabel={targetLabel} changed={changes} jump={jump} />
           {panel === "style" && line && <CaptionPanel track={track} id={line.id} number={selected + 1}
             single={single} label={version === "translated" ? targetLabel : sourceLabel}
+            bilingualTracks={bilingual ? {
+              active: version,
+              sourceLabel,
+              targetLabel,
+              onSelect: switchBilingualEdit,
+            } : undefined}
             onScope={value => { pauseOnLine(); setSingle(value); }}
             onChange={next => { pauseOnLine(); onStyleChange(version, next, ratio); setFormat(null); }}/>}
           <AssistantPanel key={version} {...assistant} hidden={panel !== "assistant"}

@@ -89,7 +89,7 @@ export function pollRetryDelayMs(failureCount: number): number {
 export function suggestedSubtitleFilename(
   jobVideo: MediaFileInfo | null,
   selectedVideo: MediaFileInfo | null,
-  version: "translated" | "original",
+  version: "translated" | "original" | "bilingual",
   ext: "srt" | "vtt" | "ass" = "srt",
 ): string {
   const source = jobVideo ?? selectedVideo;

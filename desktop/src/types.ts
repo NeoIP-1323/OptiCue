@@ -66,6 +66,8 @@ export interface JobDownloads {
   original_vtt?: string | null;
   translated_srt?: string | null;
   translated_vtt?: string | null;
+  bilingual_srt?: string | null;
+  bilingual_vtt?: string | null;
 }
 
 export interface SpeechInfo {

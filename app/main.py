@@ -27,7 +27,7 @@ from .checkpoints import source_signature, verify_source
 from .config import Settings, load_settings
 from .db import Database, now
 from .editor_assistant import AssistantRequest, assist_subtitles
-from .export import to_srt, to_vtt
+from .export import to_bilingual_srt, to_bilingual_vtt, to_srt, to_vtt
 from .languages import LANGUAGES, chinese_conversion, normalize_requested_spoken, normalize_target, same_language
 from .llm import LLMError, OllamaClient, OpenAICompatibleClient
 from .lookup import WikipediaLookup
@@ -551,6 +551,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "original_vtt": f"/api/v1/jobs/{job['job_id']}/subtitles?format=vtt" if done else None,
                 "translated_srt": f"/api/v1/jobs/{job['job_id']}/subtitles?format=srt&version=translated" if done and job.get("translation_made") else None,
                 "translated_vtt": f"/api/v1/jobs/{job['job_id']}/subtitles?format=vtt&version=translated" if done and job.get("translation_made") else None,
+                "bilingual_srt": f"/api/v1/jobs/{job['job_id']}/subtitles?format=srt&version=bilingual" if done and job.get("translation_made") else None,
+                "bilingual_vtt": f"/api/v1/jobs/{job['job_id']}/subtitles?format=vtt&version=bilingual" if done and job.get("translation_made") else None,
             },
             "created_at": job["created_at"],
             "updated_at": job["updated_at"],
@@ -707,16 +709,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fmt = format.lower()
         if fmt not in {"srt", "vtt"}:
             raise HTTPException(status_code=422, detail="format must be srt or vtt")
-        if version not in {"original", "corrected", "translated"}:
-            raise HTTPException(status_code=422, detail="version must be original or translated")
+        if version not in {"original", "corrected", "translated", "bilingual"}:
+            raise HTTPException(status_code=422, detail="version must be original, translated or bilingual")
         if job["status"] != "done" or float(job["percent"]) < 100.0:
             raise HTTPException(status_code=409, detail="subtitles are available when the job is at 100%")
-        if version == "translated" and not job.get("translation_made"):
+        if version in {"translated", "bilingual"} and not job.get("translation_made"):
             raise HTTPException(status_code=404, detail="no translated subtitle for this job")
-        key = "translated_text" if version == "translated" else "corrected_text"
         cues = db.get_cues(job_id)
-        body = to_srt(cues, key) if fmt == "srt" else to_vtt(cues, key)
-        name = f"{job_id}_{'translated' if version == 'translated' else 'corrected'}.{fmt}"
+        if version == "bilingual":
+            body = to_bilingual_srt(cues) if fmt == "srt" else to_bilingual_vtt(cues)
+            suffix = "bilingual"
+        else:
+            key = "translated_text" if version == "translated" else "corrected_text"
+            body = to_srt(cues, key) if fmt == "srt" else to_vtt(cues, key)
+            suffix = "translated" if version == "translated" else "corrected"
+        name = f"{job_id}_{suffix}.{fmt}"
         media = "application/x-subrip" if fmt == "srt" else "text/vtt"
         return Response(content=body, media_type=f"{media}; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})

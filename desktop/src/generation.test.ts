@@ -65,4 +65,17 @@ describe("export from either window", () => {
     expect(await saveSubtitles(job,media,"translated","srt",lines,draft)).toBeNull();
     expect(invoke).not.toHaveBeenCalled();
   });
+  it("synthesizes bilingual SRT and styled ASS exports including edits on either track", async () => {
+    await saveSubtitles(job, media, "bilingual", "srt", lines, draft);
+    expect(invoke).toHaveBeenCalledWith("save_edited_subtitle", {
+      destinationPath: "episode.srt",
+      text: "1\n00:00:02,000 --> 00:00:04,000\n光號\nひかり\n",
+    });
+    vi.mocked(save).mockResolvedValue("episode.ass");
+    await saveSubtitles(job, media, "bilingual", "ass", lines, draft);
+    expect(invoke).toHaveBeenCalledWith("save_edited_subtitle", {
+      destinationPath: "episode.ass",
+      text: expect.stringContaining("光號\\N{\\rSecondary}ひかり"),
+    });
+  });
 });

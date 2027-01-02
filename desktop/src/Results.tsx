@@ -5,7 +5,7 @@ import { needsReview } from "./jobReport";
 import { useReviewStatus } from "./reviewQueue";
 import { QualityReport } from "./QualityReport";
 import { hasStyle, readStyles, styleKey } from "./captionStyles";
-import { applyDraft, cueText, draftKey, formatSubtitles, readDraft, type Draft, type Version } from "./drafts";
+import { applyDraft, cueText, draftKey, formatSubtitles, readDraft, type Draft, type TrackChoice, type Version } from "./drafts";
 import { formatTimestamp } from "./logic";
 import { usePreferences } from "./preferences";
 import { languageLabel, saveSubtitles, type Format } from "./subtitleFiles";
@@ -20,10 +20,13 @@ interface Props {
 export function Results({ job, media, languages }: Props) {
   const jobId = job.job_id;
   const [draft, setDraft] = useState(() => readDraft(jobId));
-  const [version, setVersion] = useState<Version>(job.translation_made ? "translated" : "original");
+  const [version, setVersion] = useState<TrackChoice>(job.translation_made ? "translated" : "original");
   const [styles, setStyles] = useState(() => readStyles(jobId));
   const [chosenFormat, setFormat] = useState<Format | null>(null);
-  const styled = hasStyle(styles[version]);
+  const timelineVersion: Version = version === "bilingual" ? "translated" : version;
+  const styled = version === "bilingual"
+    ? hasStyle(styles.translated) || hasStyle(styles.original)
+    : hasStyle(styles[version]);
   const preferredFormat = usePreferences().format;
   const format = chosenFormat ?? (styled ? "ass" : preferredFormat);
   const [info, setInfo] = useState<JobInsights | null>(null);
@@ -79,8 +82,11 @@ export function Results({ job, media, languages }: Props) {
     }
   };
 
-  const cues = useMemo(() => applyDraft(info?.cues ?? [], draft, version), [info, draft, version]);
-  const edits = cues.filter(cue => cue.source_id !== undefined || draft[cue.id]?.[version] !== undefined).length;
+  const cues = useMemo(() => applyDraft(info?.cues ?? [], draft, timelineVersion), [info, draft, timelineVersion]);
+  const edits = cues.filter(cue => cue.source_id !== undefined
+    || (version === "bilingual"
+      ? draft[cue.id]?.translated !== undefined || draft[cue.id]?.original !== undefined
+      : draft[cue.id]?.[version] !== undefined)).length;
   const source = languageLabel(job.spoken_language || job.requested_spoken_language, languages);
   const target = languageLabel(job.target_language, languages);
   const { attention: warning, pending } = useReviewStatus(job);
@@ -92,9 +98,10 @@ export function Results({ job, media, languages }: Props) {
         <span>{cues.length ? `${cues.length} subtitle${cues.length === 1 ? "" : "s"}` : media.name}{edits ? ` · ${edits} edited` : ""}</span>
       </div>
       <select value={version} aria-label="Export language" onChange={e => {
-        setVersion(e.target.value as Version); setFormat(null); setMessage("");
+        setVersion(e.target.value as TrackChoice); setFormat(null); setMessage("");
       }}>
         {job.translation_made && <option value="translated">{target}</option>}
+        {job.translation_made && <option value="bilingual">{target} + {source}</option>}
         <option value="original">{source}</option>
       </select>
       <select value={format} aria-label="Export format" onChange={e => {setFormat(e.target.value as Format); setMessage("");}}>
@@ -124,11 +131,12 @@ export function Results({ job, media, languages }: Props) {
 }
 
 function Details({job, draft, info, source, target, initial}: {
-  job: JobView; draft: Draft; info: JobInsights | null; source: string; target: string; initial: Version;
+  job: JobView; draft: Draft; info: JobInsights | null; source: string; target: string; initial: TrackChoice;
 }) {
   const [tab, setTab] = useState(needsReview(job) ? "Research & quality" : "SRT preview");
-  const [version, setVersion] = useState(initial);
-  const cues = useMemo(() => applyDraft(info?.cues ?? [], draft, version), [info, draft, version]);
+  const [version, setVersion] = useState<TrackChoice>(initial);
+  const timelineVersion: Version = version === "bilingual" ? "translated" : version;
+  const cues = useMemo(() => applyDraft(info?.cues ?? [], draft, timelineVersion), [info, draft, timelineVersion]);
   const [search, setSearch] = useState("");
   const [copied, setCopied] = useState("");
   const background = info?.background;
@@ -149,9 +157,11 @@ function Details({job, draft, info, source, target, initial}: {
     </div>
     {!report && <div className="details-nav">
       {job.translation_made && <select value={version} aria-label="Preview language" onChange={e => {
-        setVersion(e.target.value as Version);setCopied("");
+        setVersion(e.target.value as TrackChoice);setCopied("");
       }}>
-        <option value="translated">{target}</option><option value="original">{source}</option>
+        <option value="translated">{target}</option>
+        <option value="bilingual">{target} + {source}</option>
+        <option value="original">{source}</option>
       </select>}
       <input type="search" placeholder="Search subtitles" aria-label="Search subtitles" value={search} onChange={e => setSearch(e.target.value)}/>
       {preview && <button disabled={!srt} className="app-button" onClick={async () => {
