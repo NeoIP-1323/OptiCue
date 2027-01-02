@@ -14,6 +14,8 @@ In **Full** review mode, OptiCue checks for misheard words before translation. I
 
 On Windows 10 or 11 (x64), run `OptiCue-Setup.exe` and choose **Install**. Keep **Install local AI** selected for transcription and translation. Stay online during setup and allow 30 GB of free space with local AI or 2 GB for editing and built-in subtitle tools. [Installation, upgrades and removal](installer/README.md)
 
+Advanced users can [choose another language model](docs/user-guide.md#choose-a-language-model) to suit their graphics memory, including their own GGUF file.
+
 ### Web app and API
 
 In a [fresh checkout](docs/development.md), copy `.env.example` to `.env` and run `docker compose up --build -d`. Open the [web app](http://127.0.0.1:8001/) or [interactive API docs](http://127.0.0.1:8001/docs). Speech recognition and translation use [model services on the host](docs/development.md#model-services).

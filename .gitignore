@@ -40,6 +40,12 @@ htmlcov/
 *.db-journal
 *.sqlite*
 models/
+# Keep the folder for user-supplied GGUF files. Never commit its contents.
+!/models/
+/models/*
+!/models/llm/
+/models/llm/*
+!/models/llm/README.md
 *.safetensors
 *.gguf
 *.pt

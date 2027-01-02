@@ -22,7 +22,7 @@ export function serviceStatus(health: ServiceHealth | null, plan: string[], lang
     translation && model === "Unavailable" ? (
       health.llm_model_configured === false ? "Set LLM_MODEL in .env and restart OptiCue, or choose No translation." :
       !health.ollama_ready ? "Start Ollama or choose No translation." :
-      "Install the selected model in Ollama or choose No translation."
+      "This model isn’t in Ollama. Pick another in Advanced settings → Models, or choose No translation."
     ) : "";
   // FFprobe is optional for default audio extraction. Research and review
   // have a separate best-effort path and do not block a local conversion.

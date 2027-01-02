@@ -1,6 +1,6 @@
 # OptiCue for Windows
 
-[Project overview](../README.md) · [Windows setup](../installer/README.md) · [Stop and resume](#stop-and-resume) · [Preview and edit](#preview-and-edit) · [Export](#export)
+[Project overview](../README.md) · [Windows setup](../installer/README.md) · [Language model](#choose-a-language-model) · [Stop and resume](#stop-and-resume) · [Preview and edit](#preview-and-edit) · [Export](#export)
 
 ## Choose where to start
 
@@ -35,6 +35,25 @@ Open **Settings** (the gear at the top right) before starting a job. Both switch
 - **Background research** uses the title or filename to look up names and terms on Wikipedia and Wikidata. Turn it off to skip these online lookups.
 
 The **AI double-check** control sits beside **Generate subtitles**. **Focused** checks flagged lines with nearby dialogue and is the default. **Full** checks every line and takes longer. For speech input, it can also flag misheard words before translation. **Off** skips AI review while retaining timing and layout checks. [How OptiCue checks subtitle quality](subtitle-quality.md)
+
+### Choose a language model
+
+OptiCue uses Gemma 4 by default to translate and review subtitles. Advanced users can switch to a model that better suits their graphics memory (VRAM). Your own model **must be a single GGUF file** (`.gguf`). Choose a chat or instruct model and check a short translation first because quality varies.
+
+1. Open **Settings → Advanced settings → Models** and select **Open models folder**. This opens `models\llm` inside the OptiCue folder.
+2. Copy your `.gguf` file there. When the copy finishes, select **Refresh**.
+3. Choose the file under **Choose a model** and select **Save changes**. OptiCue imports it into Ollama and switches when the import finishes.
+
+The list also includes models already installed in Ollama, which need no import. To return to the original model, choose the one marked **Default**.
+
+| Before you choose | What to expect |
+| --- | --- |
+| Graphics memory | OptiCue does not measure VRAM. Leave room beyond the file size. A model that is too large may run slowly or fail to load. |
+| Disk space | An import needs about the same space again. You can delete the original file from `models\llm` afterwards. |
+| Active jobs | Wait for queued or running jobs to finish before switching. A resumed job keeps the model it started with. |
+| Unsupported files | Split GGUF files, vision add-ons (`mmproj`) and formats such as `.safetensors` cannot be used. |
+
+The same page shows the speech model. Transcription always uses Cohere Transcribe.
 
 ## Stop and resume
 
@@ -79,4 +98,4 @@ The assistant uses the current draft and any saved job context. It skips transcr
 
 Check the active track, choose a format and select **Export**. SRT and VTT save text and timing. **ASS · Styled** also saves appearance and requires a compatible player and fonts. OptiCue suggests a separate filename for imported subtitles, such as `interview_edited.srt`.
 
-To set the default format and folder, open **Settings → Advanced settings → Export** and select **Save changes**. Advanced settings also include appearance, processing preferences, notifications and diagnostics. If a service stays unavailable, open **Diagnostics → Check services** or see [maintenance and recovery](maintenance.md).
+To set the default format and folder, open **Settings → Advanced settings → Export** and select **Save changes**. Advanced settings also include appearance, processing preferences, [models](#choose-a-language-model), notifications and diagnostics. If a service stays unavailable, open **Diagnostics → Check services** or see [maintenance and recovery](maintenance.md).

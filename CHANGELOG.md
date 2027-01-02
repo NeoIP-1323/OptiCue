@@ -1,5 +1,19 @@
 # Release notes
 
+## 2.3.0
+
+### Language model
+
+- Advanced users can choose another translation and review model under **Advanced settings → Models**. Select one already installed in Ollama or add a single GGUF file to `models\llm`. [How to choose a model](docs/user-guide.md#choose-a-language-model)
+- A resumed job keeps the model it started with. Transcription continues to use Cohere Transcribe.
+
+### Windows
+
+- To update from 2.1 or 2.2, close OptiCue, run the **new** [Windows installer](https://github.com/NeoIP-1323/OptiCue/releases/download/v2.3.0/OptiCue-Setup.exe) and choose **Repair**. Your settings, jobs and exports stay in place.
+- Uninstall keeps GGUF files in `models\llm`.
+
+[Compare 2.2.1 and 2.3.0](https://github.com/NeoIP-1323/OptiCue/compare/v2.2.1...v2.3.0)
+
 ## 2.2.1
 
 ### Third-party notices

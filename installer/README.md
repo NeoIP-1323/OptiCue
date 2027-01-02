@@ -15,11 +15,11 @@ After installation or repair, select **Notices** to open the third-party license
 
 ## Recovery and removal
 
-To upgrade from 2.1 or 2.2.0, close all OptiCue windows and run the newly downloaded [2.2.1 installer](https://github.com/NeoIP-1323/OptiCue/releases/download/v2.2.1/OptiCue-Setup.exe). Choose **Repair** to update in place. The copy already installed on your PC contains the previous version. If you run the subtitle API separately, restart it with the updated code before opening OptiCue.
+To upgrade from 2.1 or 2.2, close all OptiCue windows and run the newly downloaded [2.3.0 installer](https://github.com/NeoIP-1323/OptiCue/releases/download/v2.3.0/OptiCue-Setup.exe). Choose **Repair** to update in place. The copy already installed on your PC contains the previous version. If you run the subtitle API separately, restart it with the updated code before opening OptiCue.
 
 Close the app before repair or removal. Use one copy at a time. A development copy and the installed desktop can otherwise connect to the same local services. Reopen the same EXE and use **Repair** to restore the application and dependencies. If you initially skipped AI, tick the checkbox before choosing **Repair**. If setup did not finish, reopen it and choose **Retry**. Check the local log at `%LOCALAPPDATA%\OptiCue\Setup\setup.log` for a failed step. Review it before sharing.
 
-To remove the program, open setup again, select **Uninstall** and confirm. The same maintenance screen is available from Windows Installed apps. Removal deletes the installed code, private environments, bundled media tools, app-owned Ollama files and shortcuts. It keeps the local configuration, job database, logs, saved exports, user-managed model caches, separately installed tools and the shared WebView profile. Reinstalling can reuse those files. The setup EXE that you downloaded is yours to keep or remove.
+To remove the program, open setup again, select **Uninstall** and confirm. The same maintenance screen is available from Windows Installed apps. Removal deletes the installed code, private environments, bundled media tools, app-owned Ollama files and shortcuts. It keeps the local configuration, job database, logs, saved exports, GGUF files in `models\llm`, user-managed model caches, separately installed tools and the shared WebView profile. Reinstalling can reuse those files. The setup EXE that you downloaded is yours to keep or remove.
 
 ## Build from source
 

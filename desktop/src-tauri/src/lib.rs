@@ -651,6 +651,46 @@ fn open_logs_folder() -> Result<(), String> {
     show_folder(&dir)
 }
 
+fn models_response(result: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
+    match result {
+        Ok(resp) => resp.into_json::<Value>().map_err(|e| e.to_string()),
+        // An API started by an older version has no model list.
+        Err(ureq::Error::Status(404, _)) => Err("Restart OptiCue to manage models.".into()),
+        Err(ureq::Error::Status(code, resp)) => {
+            let body = resp.into_string().unwrap_or_default();
+            Err(extract_api_detail(&body, &format!("Model request returned HTTP {code}.")))
+        }
+        Err(_) => Err("The subtitle service isn't ready yet.".into()),
+    }
+}
+
+#[tauri::command]
+async fn list_models() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).build();
+        models_response(agent.get(&format!("{API_BASE}/api/v1/models")).call())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn select_model(window: WebviewWindow, model_id: String) -> Result<Value, String> {
+    if window.label() != "main" {
+        return Err("Change the model from the main window.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(40)).build();
+        models_response(agent.post(&format!("{API_BASE}/api/v1/models/select"))
+            .send_json(serde_json::json!({"id": model_id})))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_models_folder() -> Result<(), String> {
+    let dir = find_project_root().join("models").join("llm");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    show_folder(&dir)
+}
+
 #[tauri::command]
 fn open_export_folder(destination_path: String) -> Result<(), String> {
     let file = Path::new(&destination_path);
@@ -779,6 +819,9 @@ pub fn run() {
             assist_subtitles,
             notify_generation,
             open_logs_folder,
+            list_models,
+            select_model,
+            open_models_folder,
             open_export_folder,
             save_new_subtitle,
             get_service_health,

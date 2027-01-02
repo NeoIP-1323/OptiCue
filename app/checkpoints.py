@@ -62,7 +62,8 @@ class Recovery:
         info = media.stat()
         model = (
             settings.llm_provider,
-            settings.llm_model,
+            # Jobs created before model selection have no saved name.
+            job.get("llm_model") or settings.llm_model,
             settings.llm_temperature,
             settings.openai_base_url,
             settings.ollama_url,

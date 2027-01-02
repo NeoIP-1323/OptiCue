@@ -3,7 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  Activity, AudioLines, Bell, Check, ChevronRight, ClipboardCopy, Cpu, FileDown, FolderOpen, Globe,
+  Activity, AudioLines, Bell, Bot, Check, ChevronRight, ClipboardCopy, Cpu, FileDown, FolderOpen, Globe,
   Palette, RefreshCw, Settings as Gear, SlidersHorizontal, X, type LucideIcon,
 } from "lucide-react";
 import {
@@ -11,6 +11,7 @@ import {
   setReviewMode, updatePreferences, usePreferences, type Preferences,
 } from "./preferences";
 import type { ServiceHealth } from "./types";
+import { ModelsPanel, useModels } from "./Models";
 import { modelState } from "./serviceStatus";
 import { version as buildVersion } from "../package.json";
 
@@ -244,18 +245,25 @@ function Diagnostics({ health }: Pick<Props, "health">) {
 }
 
 const pages = [
-  ["Appearance", Palette], ["Processing", Cpu], ["Export", FileDown],
+  ["Appearance", Palette], ["Processing", Cpu], ["Models", Bot], ["Export", FileDown],
   ["Notifications", Bell], ["Diagnostics", Activity],
 ] as const;
 type Page = typeof pages[number][0];
 
-function AdvancedSettings({ health, dismiss }: Pick<Props, "health"> & { dismiss: () => void }) {
+function AdvancedSettings({ health, busy, dismiss }: Pick<Props, "health" | "busy"> & { dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState<Page>("Appearance");
   const [draft, setDraft] = useState(readPreferences);
+  const models = useModels(page === "Models");
   const invalidFolder = draft.folder === "custom" && parsePreferences(draft).folder !== "custom";
   function change(patch: Partial<Preferences>) {
     setDraft(current => ({ ...current, ...patch }));
+  }
+  async function save() {
+    updatePreferences(draft);
+    // Stay open to show import progress or explain why the model was not changed.
+    if (await models.save()) dismiss();
+    else setPage("Models");
   }
   useLayoutEffect(() => {
     const modal = dialog.current!;
@@ -285,6 +293,7 @@ function AdvancedSettings({ health, dismiss }: Pick<Props, "health"> & { dismiss
       <div key={page} className="pref-detail">
         {page === "Appearance" && <Appearance draft={draft} change={change}/>}
         {page === "Processing" && <Processing draft={draft} change={change}/>}
+        {page === "Models" && <ModelsPanel models={models} busy={busy}/>}
         {page === "Export" && <ExportPanel draft={draft} change={change}/>}
         {page === "Notifications" && <Notifications draft={draft} change={change}/>}
         {page === "Diagnostics" && <Diagnostics health={health}/>}
@@ -292,8 +301,8 @@ function AdvancedSettings({ health, dismiss }: Pick<Props, "health"> & { dismiss
       <div className="pref-foot">
         {invalidFolder && <small role="alert">Choose a folder in Export.</small>}
         <button type="button" className="app-button" onClick={dismiss}>Cancel</button>
-        <button type="button" className="app-button primary" disabled={invalidFolder}
-          onClick={() => { updatePreferences(draft); dismiss(); }}>Save changes</button>
+        <button type="button" className="app-button primary" disabled={invalidFolder || (models.changed && (busy || models.loading))}
+          onClick={() => void save()}>Save changes</button>
       </div>
     </div>
   </dialog>;
@@ -343,7 +352,7 @@ export function Settings({ health, busy, embedded }: Props) {
       </button>
       {preferencesUnsaved() && <small role="alert">Storage unavailable. Changes apply only to this window.</small>}
     </section>}
-    {advanced && <AdvancedSettings health={health}
+    {advanced && <AdvancedSettings health={health} busy={busy}
       dismiss={() => { setAdvanced(false); setMenu(preferencesUnsaved()); requestAnimationFrame(() => gear.current?.focus()); }}/>}
   </div>;
 }

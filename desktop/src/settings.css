@@ -187,6 +187,11 @@
 .pref-health dd { color: var(--muted); font-weight: 600; }
 .pref-health [data-ready=true] { color: var(--positive); }
 .pref-health [data-ready=false] { color: var(--negative); }
+.pref-model { padding: 11px 13px; margin: 9px 0 14px; border-radius: 9px; background: var(--base); user-select: text; }
+.pref-model strong { font-size: calc(14px + var(--ui-adjust)); overflow-wrap: anywhere; }
+.pref-model small { margin-top: 2px; }
+.pref-import progress { width: 100%; accent-color: var(--accent); }
+.pref-rejected { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 .pref-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 17px 0 12px; }
 .pref-detail p[role=status] { margin-top: 11px; color: var(--ink); }
 @media (max-width: 650px) {

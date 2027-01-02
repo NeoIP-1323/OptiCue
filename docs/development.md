@@ -80,7 +80,9 @@ Text tracks bypass speech recognition. Extracting a text track or converting bet
 
 ### Translation and review
 
-For the default configuration, install and start Ollama on the host and run `ollama pull gemma4:12b`. To use another installed model, change `LLM_MODEL` in `.env`. For an OpenAI-compatible endpoint, set `LLM_PROVIDER=openai`, `OPENAI_BASE_URL`, `LLM_MODEL` and any required `OPENAI_API_KEY`. A remote provider receives the text supplied for inference. Background research can send title and name queries to Wikipedia and Wikidata.
+For the default configuration, install and start Ollama on the host and run `ollama pull gemma4:12b`. To use another installed model, change `LLM_MODEL` in `.env` or choose it in the desktop under [Advanced settings → Models](user-guide.md#choose-a-language-model). The desktop can also import GGUF files from `models/llm`. It saves the choice in `data/models.json`, which takes priority over `LLM_MODEL` until you select the default model again. To remove an imported copy, run `ollama rm` with its `opticue/` name from `ollama list`.
+
+For an OpenAI-compatible endpoint, set `LLM_PROVIDER=openai`, `OPENAI_BASE_URL`, `LLM_MODEL` and any required `OPENAI_API_KEY`. A remote provider receives the text supplied for inference. Background research can send title and name queries to Wikipedia and Wikidata.
 
 ### Cohere speech recognition
 
